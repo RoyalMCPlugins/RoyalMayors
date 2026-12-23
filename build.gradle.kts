@@ -18,7 +18,7 @@ repositories {
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.auxilor.io/repository/maven-public/")
     exclusiveContent {
-        forRepository { maven("https://raw.githubusercontent.com/joogiebear/royal-common/maven") }
+        forRepository { maven("https://raw.githubusercontent.com/RoyalMCPlugins/royal-common/maven") }
         filter { includeGroup("com.github.joogiebear") }
     }
     maven("https://repo.extendedclip.com/content/repositories/placeholderapi/")
