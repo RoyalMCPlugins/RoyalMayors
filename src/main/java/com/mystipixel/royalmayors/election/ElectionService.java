@@ -46,6 +46,7 @@ public final class ElectionService {
     private final Store store;
     private final DbExecutor db;
     private final Lease lease;
+    private final com.mystipixel.royalcommon.storage.DuplicateServerCheck duplicates;
     private final String serverId;
     private final Logger logger;
     private final Supplier<Settings> settings;
@@ -54,6 +55,7 @@ public final class ElectionService {
     private final Random random = new SecureRandom();
     /** When the console was last told an election could not open for want of candidates (database thread). */
     private volatile long shortWarnedAt;
+    private boolean beatFailWarned;
     private static final long SHORT_WARN_EVERY = Duration.ofHours(1).toMillis();
 
     public ElectionService(Store store, DbExecutor db, String serverId, Logger logger, Supplier<Settings> settings,
@@ -67,6 +69,10 @@ public final class ElectionService {
         this.pluginPresent = pluginPresent;
         this.lease = new Lease(store.database().tx(), store.database().prefix(), serverId);
         this.lease.createTable();
+        // warns once when another running server uses the same server id, which would split the lease
+        this.duplicates = new com.mystipixel.royalcommon.storage.DuplicateServerCheck(store.database().tx(),
+                store.database().prefix(), serverId, logger);
+        this.duplicates.createTable();
     }
 
     // ---------------------------------------------------------------- tick
@@ -79,6 +85,13 @@ public final class ElectionService {
         } catch (SQLException e) {
             holder = false;
             logger.log(Level.WARNING, "Could not renew the election lease", e);
+        }
+        try {
+            duplicates.beat();
+            beatFailWarned = false;
+        } catch (SQLException e) {
+            logger.log(beatFailWarned ? Level.FINE : Level.WARNING, "Duplicate server check failed", e);
+            beatFailWarned = true;
         }
         if (holder) {
             boolean paused = store.database().tx().inTransaction(tx -> "1".equals(store.state(tx, "paused")));
