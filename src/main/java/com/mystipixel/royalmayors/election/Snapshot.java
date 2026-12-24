@@ -9,6 +9,8 @@ import java.util.Map;
 /**
  * What every server shows, read from the database every few seconds: the latest election and its
  * candidates, the live counts while it is open, the term in office, and when the next election opens.
+ * {@code joinCutoff} is whether the seen-before-open rule applies to that election: it does not while the
+ * server waits for its first mayor, since nobody can have joined before the very first election opened.
  */
 public record Snapshot(
         ElectionRow election,
@@ -18,10 +20,11 @@ public record Snapshot(
         boolean paused,
         long dbNow,
         long localNow,
-        long nextOpensAt
+        long nextOpensAt,
+        boolean joinCutoff
 ) {
 
-    public static final Snapshot EMPTY = new Snapshot(null, List.of(), Map.of(), null, false, 0, 0, 0);
+    public static final Snapshot EMPTY = new Snapshot(null, List.of(), Map.of(), null, false, 0, 0, 0, false);
 
     public Snapshot {
         candidates = List.copyOf(candidates);

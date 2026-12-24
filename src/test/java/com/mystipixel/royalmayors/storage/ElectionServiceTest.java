@@ -304,4 +304,49 @@ class ElectionServiceTest {
         assertEquals(CastResult.TOO_NEW, service.cast(snap.election().id(), new ElectionService.Voter(fresh, null), cand).get());
         assertEquals(CastResult.NEW, service.cast(snap.election().id(), new ElectionService.Voter(old, null), cand).get());
     }
+    @Test
+    void theFirstElectionOnANewServerAcceptsPlayersWhoJoinedAfterItOpened() throws Exception {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.loadFromString("ballot:\n  min-ballots: 0\n  specials:\n    every: 0\neligibility:\n  min-account-age: 0\n"
+                + "  seen-before-election-opened: true\n");
+        settings = new Settings(yaml, Logger.getLogger("test"));
+        Snapshot snap = service.tick();
+        assertTrue(!snap.joinCutoff());
+        long id = snap.election().id();
+        String cand = snap.candidates().get(0).candidateId();
+        UUID late = UUID.randomUUID();
+        service.seen(late, System.currentTimeMillis() + 1000).get();
+        assertEquals(CastResult.NEW, service.cast(id, new ElectionService.Voter(late, null), cand).get());
+        service.forceEnd("test").get();
+        service.tick();
+
+        // once a mayor has taken office, the rule applies again
+        assertEquals("ok", service.startNow("test", Duration.ofMinutes(10)).get());
+        Snapshot next = service.snapshot();
+        assertTrue(next.joinCutoff());
+        UUID newcomer = UUID.randomUUID();
+        service.seen(newcomer, System.currentTimeMillis() + 60_000).get();
+        UUID regular = UUID.randomUUID();
+        service.seen(regular, System.currentTimeMillis() - Duration.ofDays(30).toMillis()).get();
+        String other = next.candidates().get(0).candidateId();
+        assertEquals(CastResult.LATE,
+                service.cast(next.election().id(), new ElectionService.Voter(newcomer, null), other).get());
+        assertEquals(CastResult.NEW,
+                service.cast(next.election().id(), new ElectionService.Voter(regular, null), other).get());
+    }
+
+    @Test
+    void anAppointedMayorDoesNotLockPlayersOutOfTheFirstElection() throws Exception {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.loadFromString("ballot:\n  specials:\n    every: 0\neligibility:\n  min-account-age: 0\n"
+                + "  seen-before-election-opened: true\n");
+        settings = new Settings(yaml, Logger.getLogger("test"));
+        Snapshot snap = service.tick();
+        assertEquals("ok", service.setMayor("test", "c3", null).get());
+        UUID late = UUID.randomUUID();
+        service.seen(late, System.currentTimeMillis() + 1000).get();
+        String cand = snap.candidates().get(0).candidateId();
+        assertTrue(!service.snapshot().joinCutoff());
+        assertEquals(CastResult.NEW, service.cast(snap.election().id(), new ElectionService.Voter(late, null), cand).get());
+    }
 }
