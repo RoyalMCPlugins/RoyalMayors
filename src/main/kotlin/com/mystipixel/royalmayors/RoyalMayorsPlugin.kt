@@ -78,8 +78,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         val db = try {
             Database.open(dataFolder, storage, logger)
         } catch (e: SQLException) {
-            logger.severe("Could not open the database: ${e.message}. Disabling RoyalMayors.")
-            server.pluginManager.disablePlugin(this)
+            com.mystipixel.royalcommon.util.Startup.fail(this, "Could not open the database", e)
             return
         }
         this.database = db
@@ -88,8 +87,9 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         val electionService = try {
             ElectionService(Store(db), executor, serverId, logger, { settings() }, { content }, ::isInstalled)
         } catch (e: SQLException) {
-            logger.severe("Could not prepare the election tables: ${e.message}. Disabling RoyalMayors.")
-            server.pluginManager.disablePlugin(this)
+            database?.close()
+            database = null
+            com.mystipixel.royalcommon.util.Startup.fail(this, "Could not prepare the election tables", e)
             return
         }
         this.service = electionService

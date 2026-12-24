@@ -26,6 +26,13 @@ jobs:
           java-version: '25'
           cache: gradle
 
+      - name: No dev build of royal-common on main
+        if: github.ref == 'refs/heads/main' || github.base_ref == 'main'
+        run: |
+          if grep -Eq -- 'royal-common:[^"]*-dev\.|royal-common/maven-dev' build.gradle.kts; then
+            echo "::error::build.gradle.kts still uses a royal-common dev build"; exit 1
+          fi
+
       - name: Build and test
         run: ./gradlew build --no-daemon
 

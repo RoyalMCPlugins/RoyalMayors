@@ -46,6 +46,7 @@ public final class ElectionService {
     private final Store store;
     private final DbExecutor db;
     private final Lease lease;
+    private final com.mystipixel.royalcommon.storage.DuplicateServerCheck duplicates;
     private final String serverId;
     private final Logger logger;
     private final Supplier<Settings> settings;
@@ -67,6 +68,10 @@ public final class ElectionService {
         this.pluginPresent = pluginPresent;
         this.lease = new Lease(store.database().tx(), store.database().prefix(), serverId);
         this.lease.createTable();
+        // warns once when another running server uses the same server id, which would split the lease
+        this.duplicates = new com.mystipixel.royalcommon.storage.DuplicateServerCheck(store.database().tx(),
+                store.database().prefix(), serverId, logger);
+        this.duplicates.createTable();
     }
 
     // ---------------------------------------------------------------- tick
@@ -79,6 +84,11 @@ public final class ElectionService {
         } catch (SQLException e) {
             holder = false;
             logger.log(Level.WARNING, "Could not renew the election lease", e);
+        }
+        try {
+            duplicates.beat();
+        } catch (SQLException e) {
+            logger.log(Level.FINE, "Duplicate server check failed", e);
         }
         if (holder) {
             boolean paused = store.database().tx().inTransaction(tx -> "1".equals(store.state(tx, "paused")));
