@@ -62,6 +62,16 @@ public final class Calendar {
         return gridAfter(target, false);
     }
 
+    /** Close time of the first election on the calendar grid that opens after {@code time}. */
+    public Instant slotOpeningAfter(Instant time) {
+        Instant close = gridAfter(time, false);
+        int guard = 0;
+        while (openFor(close).isBefore(time) && guard++ < 1000) {
+            close = step(close.atZone(zone), 1).toInstant();
+        }
+        return close;
+    }
+
     /**
      * Close time for the very first election, when no election has ever run: the first anchor-grid
      * boundary at least the configured minimum away, so the calendar lines up with the anchor from then on.

@@ -304,4 +304,76 @@ class ElectionServiceTest {
         assertEquals(CastResult.TOO_NEW, service.cast(snap.election().id(), new ElectionService.Voter(fresh, null), cand).get());
         assertEquals(CastResult.NEW, service.cast(snap.election().id(), new ElectionService.Voter(old, null), cand).get());
     }
+    private void onlyTwoCandidates() throws Exception {
+        Path two = dir.resolve("two");
+        Files.createDirectories(two.resolve("perks"));
+        Files.createDirectories(two.resolve("candidates"));
+        for (int i = 0; i < 2; i++) {
+            Files.writeString(two.resolve("perks/p" + i + ".yml"), "name: P" + i + "\neffects: []\n");
+            Files.writeString(two.resolve("candidates/c" + i + ".yml"),
+                    "name: C" + i + "\ntype: regular\nperks: [p" + i + "]\n");
+        }
+        content.load(two.toFile(), p -> true);
+    }
+
+    private int electionRows() throws Exception {
+        return store.database().tx().inTransaction(tx -> store.electionCount(tx));
+    }
+
+    @Test
+    void tooFewCandidatesStoresNothingAndOpensOnceThereAreEnough() throws Exception {
+        onlyTwoCandidates();
+        for (int i = 0; i < 5; i++) {
+            assertNull(service.tick().election());
+        }
+        assertEquals(0, electionRows());
+        content.load(dir.toFile(), p -> true);
+        Snapshot snap = service.tick();
+        assertTrue(snap.electionOpen());
+        assertEquals(1, snap.election().number());
+    }
+
+    @Test
+    void aRefusedStartUsesUpNothing() throws Exception {
+        Snapshot snap = service.tick();
+        service.cast(snap.election().id(), new ElectionService.Voter(UUID.randomUUID(), null),
+                snap.candidates().get(0).candidateId()).get();
+        service.forceEnd("test").get();
+        service.tick();
+        int before = electionRows();
+        onlyTwoCandidates();
+        assertEquals("not-enough", service.startNow("test", Duration.ofMinutes(10)).get());
+        assertEquals(before, electionRows());
+        assertEquals(ElectionRow.TALLIED, service.snapshot().election().status());
+    }
+
+    @Test
+    void skippingWithNobodyInOfficeDoesNotReopenAtOnce() throws Exception {
+        service.tick();
+        assertEquals("ok-no-mayor", service.skip("test").get());
+        Snapshot after = service.tick();
+        assertEquals(ElectionRow.SKIPPED, after.election().status());
+        assertTrue(after.nextOpensAt() > System.currentTimeMillis() + Duration.ofDays(1).toMillis());
+    }
+
+    @Test
+    void anEmptyElectionPurgesOldBallots() throws Exception {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.loadFromString("ballot:\n  keep-ballots-for: 1\n  specials:\n    every: 0\neligibility:\n"
+                + "  min-account-age: 0\n  seen-before-election-opened: false\n");
+        settings = new Settings(yaml, Logger.getLogger("test"));
+        Snapshot snap = service.tick();
+        long first = snap.election().id();
+        service.cast(first, new ElectionService.Voter(UUID.randomUUID(), "h1"), snap.candidates().get(0).candidateId()).get();
+        service.forceEnd("test").get();
+        service.tick();
+        assertEquals("ok", service.startNow("test", Duration.ofMinutes(10)).get());
+        service.forceEnd("test").get();
+        Snapshot after = service.tick();
+        assertEquals(ElectionRow.EXTENDED,
+                store.database().tx().inTransaction(tx -> store.election(tx, first + 1)).status());
+        assertEquals(0, (int) store.database().tx().inTransaction(tx -> store.counts(tx, first)).values().stream()
+                .mapToInt(Integer::intValue).sum());
+        assertNotNull(after);
+    }
 }

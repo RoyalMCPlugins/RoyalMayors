@@ -186,9 +186,11 @@ public final class MayorController implements Listener {
                         broadcast("announce-result", "number", Integer.toString(election.number()),
                                 "mayor", name(election.winner()), "ballots", Integer.toString(election.total()));
                     } else if (ElectionRow.EXTENDED.equals(election.status())) {
-                        broadcast("announce-extended", "number", Integer.toString(election.number()));
+                        broadcast(next.term() == null ? "announce-extended-no-mayor" : "announce-extended",
+                                "number", Integer.toString(election.number()));
                     } else {
-                        broadcast("announce-skipped", "number", Integer.toString(election.number()));
+                        broadcast(next.term() == null ? "announce-skipped-no-mayor" : "announce-skipped",
+                                "number", Integer.toString(election.number()));
                     }
                 }
             }
