@@ -126,7 +126,9 @@ public final class Placeholders {
             boolean ministers = !office.mayorPerks().contains(perkId);
             List<String> lines = ministers && !perk.ministerDescription().isEmpty()
                     ? perk.ministerDescription() : perk.description();
-            return String.join(" ", lines);
+            List<String> all = new ArrayList<>(lines);
+            all.addAll(com.mystipixel.royalmayors.perk.PerkLayer.todayDescription(perkId));
+            return String.join(" ", all);
         }
         if (id.startsWith("candidate_")) {
             String rest = id.substring(10);

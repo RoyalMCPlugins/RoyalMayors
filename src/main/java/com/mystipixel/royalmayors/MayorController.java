@@ -137,6 +137,7 @@ public final class MayorController implements Listener {
 
     private void poll() {
         addressCheck.survey(settings());
+        PerkLayer.checkDay(content());
         if (inFlight) {
             return;
         }

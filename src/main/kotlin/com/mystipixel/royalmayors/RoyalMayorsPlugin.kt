@@ -161,6 +161,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         try {
             yaml.load(file)
             settings = Settings(yaml, logger)
+            PerkLayer.zone = settings!!.calendar.zone()
             logger.info("Election reminders: " + settings!!.reminders.joinToString(", ") { Durations.format(it) }
                 .ifEmpty { "none" })
         } catch (e: Exception) {
@@ -371,6 +372,11 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
                 "Bounty's bonus was rounded to a whole number, so it gave nothing.",
                 "Add `fractional: true` under each multiply_drops args.",
                 markers = listOf("fractional"),
+            ),
+            "perks/wild_card.yml" to PerkFix(
+                setOf("402a269009595cad315fb4ed4f3e980b285161a3441c212bdc553bdc8e6e1e32"),
+                "Wild Card now gives a different bonus each day instead of double experience all term.",
+                markers = listOf("daily"),
             ),
             "perks/high_interest.yml" to PerkFix(
                 setOf("ee14c2e81387ac9bf0343489f0db89da6d4d33b73c163df6e7efcddc41b02b1a"),

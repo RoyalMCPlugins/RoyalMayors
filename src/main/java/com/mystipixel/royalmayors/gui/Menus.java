@@ -6,6 +6,7 @@ import com.mystipixel.royalmayors.MayorController;
 import com.mystipixel.royalmayors.RoyalMayorsPlugin;
 import com.mystipixel.royalmayors.config.Candidate;
 import com.mystipixel.royalmayors.config.Perk;
+import com.mystipixel.royalmayors.perk.PerkLayer;
 import com.mystipixel.royalmayors.election.DrawnCandidate;
 import com.mystipixel.royalmayors.election.Office;
 import com.mystipixel.royalmayors.election.Snapshot;
@@ -348,6 +349,9 @@ public final class Menus implements Listener {
                 "perk", controller().perkName(perkId)));
         if (perk != null) {
             for (String line : minister ? perk.ministerDescription() : perk.description()) {
+                out.add(StringUtils.format(lang().raw("menu.perk-line").replace("%line%", line), player));
+            }
+            for (String line : PerkLayer.todayDescription(perkId)) {
                 out.add(StringUtils.format(lang().raw("menu.perk-line").replace("%line%", line), player));
             }
         }
