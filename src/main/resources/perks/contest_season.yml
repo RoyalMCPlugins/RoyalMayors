@@ -1,0 +1,19 @@
+name: "&eContest Season"
+icon: CLOCK
+description:
+  - "&7Twice as many farming contests."
+requires-plugins: [RoyalContests]
+minister: true
+effects:
+  - id: royal_modifier
+    args:
+      key: contest_frequency
+      multiplier: 2
+minister-description:
+  - "&7Contest brackets are 50% wider, so more players place."
+minister-effects:
+  - id: royal_modifier
+    args:
+      key: contest_brackets
+      multiplier: 1.5
+conditions: []

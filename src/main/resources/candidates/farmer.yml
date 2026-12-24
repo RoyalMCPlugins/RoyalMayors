@@ -3,7 +3,7 @@ skin: ""
 type: regular
 description:
   - "&7Friend of every field and garden."
-perks: [harvest_season, green_thumb, garden_visitors, pest_control]
+perks: [harvest_season, green_thumb, garden_visitors, pest_control, contest_season, prize_pool]
 starting-perks: 1
 requires-plugins: []
 weight: 10
