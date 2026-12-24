@@ -285,10 +285,10 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
                 } catch (e: Exception) {
                     logger.warning("Could not update $path (${e.message}). ${fix.reason} ${fix.hint ?: ""}")
                 }
-            } else if (fix.hint != null && path !in noted && !text.contains("player_placed")) {
+            } else if (fix.hint != null && noteKey(path, fix) !in noted && !fix.markers.all { text.contains(it) }) {
                 logger.warning("$path was edited, so it was not updated. ${fix.reason} ${fix.hint} "
                         + "This warning is shown once.")
-                noted.add(path)
+                noted.add(noteKey(path, fix))
                 notedChanged = true
             }
         }
@@ -323,7 +323,13 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
     }
 
     // hint is null for an improvement: an edited copy is then left alone without a warning
-    private class PerkFix(val oldHashes: Set<String>, val reason: String, val hint: String? = null)
+    private class PerkFix(
+        val oldHashes: Set<String>,
+        val reason: String,
+        val hint: String? = null,
+        /** text an edited copy contains once the owner has applied the hint, so the warning is skipped */
+        val markers: List<String> = listOf("player_placed"),
+    )
 
     private companion object {
         /** Perk files added after the first release, copied once onto servers that already have a perks folder. */
@@ -331,22 +337,40 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
 
         // SHA-256 of each file as 2026.50.0 wrote it
         val FIXED_PERKS = mapOf(
+            // 2026.50.0 copies get both fixes; 2026.52.0 copies (second hash) only lack fractional
             "perks/jesters_luck.yml" to PerkFix(
-                setOf("a560f1b2dfecc84180524e7e1bcac01ded0d6fe5ec697a043ba59638c7abcc58"),
-                "Jester's Luck multiplied drops from blocks players placed, which copied items.",
+                setOf("a560f1b2dfecc84180524e7e1bcac01ded0d6fe5ec697a043ba59638c7abcc58",
+                    "198b46a6fbb9a5155aa28eb387b9a2e6a772b0879c2293351be47e4e9e6d7182"),
+                "Jester's Luck multiplied drops from blocks players placed, which copied items, and its bonus was "
+                        + "rounded up to double.",
                 "Add `player_placed: false` under its filters, and leave out blocks that can fall (sand, gravel, "
-                        + "anvils, concrete powder) and two-block blocks (doors, beds, tall flowers)."
+                        + "anvils, concrete powder) and two-block blocks (doors, beds, tall flowers). Add "
+                        + "`fractional: true` under its args.",
+                markers = listOf("player_placed", "fractional"),
             ),
             "perks/prospect.yml" to PerkFix(
-                setOf("a3d3b199681e146a93f051e724c257e267daa41e06d16f040430ba2a0d8cdb2c"),
-                "Prospector multiplied drops from ores players placed, which copied items.",
-                "Add `player_placed: false` under its filters."
+                setOf("a3d3b199681e146a93f051e724c257e267daa41e06d16f040430ba2a0d8cdb2c",
+                    "851037e884558b36b6d72cd8021f7401336822b390e8da3b6233649cf1a37fd1"),
+                "Prospector multiplied drops from ores players placed, which copied items, and its bonus was "
+                        + "rounded away.",
+                "Add `player_placed: false` under its filters and `fractional: true` under its args.",
+                markers = listOf("player_placed", "fractional"),
             ),
             "perks/harvest_season.yml" to PerkFix(
-                setOf("438a6e8a41687a945e5bf1828ee5866c76f6602ea9a84c1f8a1987190101878a"),
-                "Harvest Season multiplied placed melons, pumpkins and sugar cane, which copied items.",
+                setOf("438a6e8a41687a945e5bf1828ee5866c76f6602ea9a84c1f8a1987190101878a",
+                    "74ee6985e2db29281d6b55b46ad0af10faf5711b2fca22b7c11fb84fcc85d5df"),
+                "Harvest Season multiplied placed melons, pumpkins and sugar cane, which copied items, and its "
+                        + "bonus was rounded away.",
                 "Move melon, pumpkin and sugar_cane into a second effect with `player_placed: false`. Don't add it "
-                        + "to the crops: planted crops count as placed, so that would turn their bonus off."
+                        + "to the crops: planted crops count as placed, so that would turn their bonus off. Add "
+                        + "`fractional: true` under each multiply_drops args.",
+                markers = listOf("player_placed", "fractional"),
+            ),
+            "perks/bounty.yml" to PerkFix(
+                setOf("d15d77d2937c36312c253c954f8827da1d7805a8d2282830a149f029d5fe3419"),
+                "Bounty's bonus was rounded to a whole number, so it gave nothing.",
+                "Add `fractional: true` under each multiply_drops args.",
+                markers = listOf("fractional"),
             ),
             "perks/high_interest.yml" to PerkFix(
                 setOf("ee14c2e81387ac9bf0343489f0db89da6d4d33b73c163df6e7efcddc41b02b1a"),
@@ -373,6 +397,10 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
                 "It now also lowers the auction sales tax, when that tax is turned on."
             ),
         )
+
+        // the first fixes were noted by path alone; keep reading those, and note later fixes with their marker
+        private fun noteKey(path: String, fix: PerkFix) =
+            if (fix.markers == listOf("player_placed")) path else path + "#" + fix.markers.joinToString("+")
 
         fun sha256(text: String): String = java.security.MessageDigest.getInstance("SHA-256")
             .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }

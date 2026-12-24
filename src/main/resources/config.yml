@@ -87,5 +87,5 @@ storage:
     database: royalmayors
     username: root
     password: ""
-    properties: "useSSL=false"
+    properties: "useSSL=false&allowPublicKeyRetrieval=true"
     pool-size: 4

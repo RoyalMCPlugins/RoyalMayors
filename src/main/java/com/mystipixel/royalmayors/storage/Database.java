@@ -18,6 +18,8 @@ import java.util.regex.Pattern;
 /** Connection pool and schema. SQLite by default (one connection), MySQL or MariaDB for a network. */
 public final class Database implements AutoCloseable {
 
+    static final String OLD_PROPERTIES = "useSSL=false";
+    static final String DEFAULT_PROPERTIES = "useSSL=false&allowPublicKeyRetrieval=true";
     public static final int SCHEMA_VERSION = 1;
     private static final Pattern PREFIX = Pattern.compile("[a-z][a-z0-9_]{0,15}");
 
@@ -42,12 +44,17 @@ public final class Database implements AutoCloseable {
             logger.warning("storage.table-prefix '" + prefix + "' is not a plain name; using 'rm'.");
             prefix = "rm";
         }
+        // MySQL 8 refuses the login without allowPublicKeyRetrieval when SSL is off. A config that still has the
+        // old shipped value gets it too (in memory only; the file is not rewritten).
+        if (config != null && OLD_PROPERTIES.equals(config.getString("mysql.properties"))) {
+            config.set("mysql.properties", DEFAULT_PROPERTIES);
+        }
         DatabaseSettings settings = DatabaseSettings.from(config)
                 .poolName("RoyalMayors")
                 .sqliteFile("mayors.db")
                 .mysqlDatabase("royalmayors")
                 .mysqlPoolSize(4)
-                .mysqlProperties("useSSL=false")
+                .mysqlProperties(DEFAULT_PROPERTIES)
                 .mysqlMinPoolSize(2)
                 .build();
         if (!dataFolder.exists() && !dataFolder.mkdirs()) {
