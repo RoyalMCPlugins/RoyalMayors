@@ -126,8 +126,15 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
             PerkLayer.compile(this, content)
             controller.start()
         })
-        server.scheduler.runTaskTimer(this, Runnable { refreshInstalled() }, 100L, 100L)
         logger.info("RoyalMayors enabled with ${content.candidates().size} candidates and ${content.perks().size} perks.")
+    }
+
+    // eco cancels all of the plugin's tasks on every reload, including the one at the end of startup, and then
+    // calls this; repeating tasks must be started here or they stop for good
+    override fun createTasks() {
+        val controller = controller ?: return
+        server.scheduler.runTaskTimer(this, Runnable { refreshInstalled() }, 100L, 100L)
+        controller.startPolling()
     }
 
     override fun handleReload() {
