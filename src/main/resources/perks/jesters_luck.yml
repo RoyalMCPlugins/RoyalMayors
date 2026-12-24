@@ -10,7 +10,24 @@ effects:
       multiplier: 1.5
     triggers:
       - block_item_drop
-    # blocks a player placed are left out, or placing and breaking them again would copy items
+    # Blocks a player placed are left out, or placing and breaking them again would copy items. The not_blocks
+    # list covers blocks that lose that mark: ones that can fall, and the second half of doors, beds and tall plants.
     filters:
       player_placed: false
+      not_blocks: [
+        acacia_door, bamboo_door, birch_door, cherry_door, copper_door, crimson_door, dark_oak_door,
+        exposed_copper_door, iron_door, jungle_door, mangrove_door, oak_door, oxidized_copper_door,
+        pale_oak_door, spruce_door, warped_door, waxed_copper_door, waxed_exposed_copper_door,
+        waxed_oxidized_copper_door, waxed_weathered_copper_door, weathered_copper_door, black_bed,
+        blue_bed, brown_bed, cyan_bed, gray_bed, green_bed, light_blue_bed, light_gray_bed, lime_bed,
+        magenta_bed, orange_bed, pink_bed, purple_bed, red_bed, white_bed, yellow_bed, big_dripleaf,
+        big_dripleaf_stem, small_dripleaf, large_fern, lilac, peony, pitcher_plant, rose_bush, sunflower,
+        tall_grass, tall_seagrass, anvil, chipped_anvil, damaged_anvil, dragon_egg, gravel,
+        pointed_dripstone, red_sand, sand, scaffolding, suspicious_gravel, suspicious_sand,
+        black_concrete_powder, blue_concrete_powder, brown_concrete_powder, cyan_concrete_powder,
+        gray_concrete_powder, green_concrete_powder, light_blue_concrete_powder,
+        light_gray_concrete_powder, lime_concrete_powder, magenta_concrete_powder, orange_concrete_powder,
+        pink_concrete_powder, purple_concrete_powder, red_concrete_powder, white_concrete_powder,
+        yellow_concrete_powder
+      ]
 conditions: []
