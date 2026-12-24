@@ -105,8 +105,9 @@ public final class ElectionService {
                 next = window == null ? 0 : Math.max(now, window[0].toEpochMilli());
             }
             boolean cutoff = latest != null && store.termStartedBefore(tx, latest.opensAt());
+            ElectionRow closed = latest != null && !latest.open() ? latest : store.lastClosed(tx);
             return new Snapshot(latest, candidates, counts, term, paused, now, System.currentTimeMillis(), next,
-                    cutoff);
+                    cutoff, closed);
         });
     }
 
@@ -344,6 +345,11 @@ public final class ElectionService {
         }));
     }
 
+    /** The stored choice as it is, including the void markers ({@link #VOID}, {@link #BARRED}); null for none. */
+    public CompletableFuture<String> ballotRaw(long electionId, UUID player) {
+        return db.submit("ballot", () -> store.database().tx().inTransaction(tx -> store.ballotOf(tx, electionId, player)));
+    }
+
     public CompletableFuture<Void> seen(UUID player, long firstPlayed) {
         return db.<Void>submit("seen", () -> store.database().tx().inTransaction(tx -> {
             long now = store.now(tx);
@@ -358,12 +364,50 @@ public final class ElectionService {
 
     // ---------------------------------------------------------------- admin
 
+    /**
+     * Pauses or resumes the calendar. Time spent paused does not count: on resume the open election closes
+     * that much later, so voters keep the time they had left.
+     */
     public CompletableFuture<String> pause(String actor, boolean paused) {
         return db.submit("pause", () -> store.database().tx().inTransaction(tx -> {
-            store.setState(tx, "paused", paused ? "1" : null);
-            store.audit(tx, store.now(tx), actor, paused ? "pause" : "resume", null);
+            store.lockCalendar(tx);
+            long now = store.now(tx);
+            boolean was = "1".equals(store.state(tx, "paused"));
+            if (paused == was) {
+                return paused ? "already-paused" : "not-paused";
+            }
+            String detail = null;
+            if (paused) {
+                store.setState(tx, "paused", "1");
+                store.setState(tx, "paused-at", Long.toString(now));
+            } else {
+                long since = parseLong(store.state(tx, "paused-at"), now);
+                store.setState(tx, "paused", null);
+                store.setState(tx, "paused-at", null);
+                Long openId = store.lockLatestElection(tx);
+                ElectionRow open = openId == null ? null : store.election(tx, openId);
+                if (open != null && open.open() && open.closesAt() > since && now > since) {
+                    long closes = open.closesAt() + (now - since);
+                    store.setCloses(tx, open.id(), closes);
+                    detail = "election " + open.number() + " closes " + Duration.ofMillis(now - since).toMinutes()
+                            + " min later";
+                }
+            }
+            store.audit(tx, now, actor, paused ? "pause" : "resume", detail);
             return paused ? "paused" : "resumed";
         }));
+    }
+
+    private static long parseLong(String value, long fallback) {
+        try {
+            return value == null ? fallback : Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private boolean paused(com.mystipixel.royalcommon.storage.Tx tx) throws SQLException {
+        return "1".equals(store.state(tx, "paused"));
     }
 
     /** Closes the open election now; the next tick counts it. */
@@ -372,6 +416,9 @@ public final class ElectionService {
             ElectionRow latest = lockOpen(tx);
             if (latest == null) {
                 return "no-election";
+            }
+            if (paused(tx)) {
+                return "paused";
             }
             long now = store.now(tx);
             store.setCloses(tx, latest.id(), Math.max(latest.opensAt(), now));
@@ -387,6 +434,9 @@ public final class ElectionService {
             ElectionRow latest = store.latestElection(tx);
             if (latest != null && latest.open()) {
                 return "already-open";
+            }
+            if (paused(tx)) {
+                return "paused";
             }
             long now = store.now(tx);
             Duration voting = length != null ? length : settings.get().calendar.electionLength();
@@ -496,13 +546,17 @@ public final class ElectionService {
         if (mayor == null || (ministerId != null && (minister == null || minister.special() || mayor.special()))) {
             return CompletableFuture.completedFuture("unknown");
         }
+        if (mayor.id().equals(ministerId)) {
+            return CompletableFuture.completedFuture("same");
+        }
         return db.submit("set-mayor", () -> store.database().tx().inTransaction(tx -> {
             Map<String, CandidateState> states = store.states(tx);
             List<String> perks;
             if (mayor.allPerks() || mayor.special()) {
                 perks = BallotDraw.validPerks(mayor.perks(), c.perks(), pluginPresent);
-            } else if (states.containsKey(mayor.id()) && !states.get(mayor.id()).heldPerks().isEmpty()) {
-                perks = states.get(mayor.id()).heldPerks();
+            } else if (states.containsKey(mayor.id())
+                    && !BallotDraw.usableHeld(states.get(mayor.id()), mayor, c.perks(), pluginPresent).isEmpty()) {
+                perks = BallotDraw.usableHeld(states.get(mayor.id()), mayor, c.perks(), pluginPresent);
             } else {
                 perks = BallotDraw.reset(mayor, c.perks(), pluginPresent, random).heldPerks();
             }

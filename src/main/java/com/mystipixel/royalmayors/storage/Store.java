@@ -62,6 +62,10 @@ public final class Store {
     }
 
     /** Latest election whose voting really ran (not skipped), for "last result". */
+    public ElectionRow lastClosed(Tx tx) throws SQLException {
+        return oneElection(tx, "SELECT * FROM " + t("elections") + " WHERE status <> 'open' ORDER BY id DESC LIMIT 1");
+    }
+
     public ElectionRow lastFinished(Tx tx) throws SQLException {
         return oneElection(tx, "SELECT * FROM " + t("elections") + " WHERE status IN ('tallied','extended') "
                 + "ORDER BY id DESC LIMIT 1");

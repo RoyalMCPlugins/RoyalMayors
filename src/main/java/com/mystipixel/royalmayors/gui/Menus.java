@@ -132,7 +132,9 @@ public final class Menus implements Listener {
                     lang().format(player, "menu.main.election-open", "number", Integer.toString(snap.election().number())),
                     lang().formatList(player, "menu.main.election-open-lore",
                             "time", Durations.format(Duration.ofMillis(snap.election().closesAt() - snap.now())),
-                            "choice", mine == null ? lang().raw("menu.main.no-choice") : controller().name(mine))),
+                            "choice", mine != null ? controller().name(mine)
+                                    : lang().raw(controller().barred(player.getUniqueId())
+                                    ? "menu.main.barred-choice" : "menu.main.no-choice"))),
                     this::openElection);
         } else {
             String when = snap.nextOpensAt() > 0
@@ -211,7 +213,8 @@ public final class Menus implements Listener {
         }
         menu.set(c.getInt("info-slot", 4), icon(c, "info-material", Material.PAPER,
                 lang().format(player, "menu.election.info"),
-                lang().formatList(player, "menu.election.info-lore",
+                lang().formatList(player, plugin.settings().allowChange ? "menu.election.info-lore"
+                                : "menu.election.info-lore-locked",
                         "time", Durations.format(Duration.ofMillis(snap.election().closesAt() - snap.now())),
                         "ballots", snap.totalBallots() < plugin.settings().hideResultsBelow
                                 ? lang().raw("results-hidden") : Integer.toString(snap.totalBallots()))), null);
