@@ -78,6 +78,14 @@ public final class Database implements AutoCloseable {
                 createV1(connection, dialect);
             }
         });
+        // kept outside the schema version, so an older build sharing the database still starts
+        tx.inTransaction(x -> {
+            try (Statement s = x.connection().createStatement()) {
+                s.executeUpdate("CREATE TABLE IF NOT EXISTS " + t("results_seen") + " ("
+                        + "player_uuid CHAR(36) NOT NULL PRIMARY KEY, election_id BIGINT NOT NULL)");
+            }
+            return null;
+        });
     }
 
     private void createV1(Connection connection, Dialect dialect) throws SQLException {

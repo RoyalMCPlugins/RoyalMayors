@@ -364,6 +364,15 @@ public final class ElectionService {
         return db.submit("ballot", () -> store.database().tx().inTransaction(tx -> store.ballotOf(tx, electionId, player)));
     }
 
+    /** True the first time this player is shown this election's result; false after, or on a database error. */
+    public CompletableFuture<Boolean> claimResult(UUID player, long electionId) {
+        return db.submit("result-seen", () -> store.database().tx().inTransaction(
+                tx -> store.claimResult(tx, player, electionId))).exceptionally(error -> {
+            logger.log(Level.WARNING, "Could not record that a player saw the election result", error);
+            return false;
+        });
+    }
+
     public CompletableFuture<Void> seen(UUID player, long firstPlayed) {
         return db.<Void>submit("seen", () -> store.database().tx().inTransaction(tx -> {
             long now = store.now(tx);

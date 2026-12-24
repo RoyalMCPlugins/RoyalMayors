@@ -25,6 +25,7 @@ announce-skipped-no-mayor: "%prefix%&7Election #%number% was cancelled. The next
 announce-new-mayor: "%prefix%&e%mayor% &eis now mayor. &7Minister: %minister%&7. See &f/mayor perks&7."
 announce-reroll: "%prefix%&eThe candidates were redrawn. Please choose again with &f/election&7."
 join-reminder: "%prefix%&7An election is open and you haven't chosen yet. &f/election"
+join-result: "%prefix%&eWhile you were away, &f%mayor% &ewon election #%number% with &f%ballots% &eballots. &7Minister: %minister%&7. Perks: &f%perks%&7. See &f/mayor perks&7."
 
 election-closed: "%prefix%&cThere is no election open right now."
 election-paused: "%prefix%&cThe election is paused by staff. Try again later."

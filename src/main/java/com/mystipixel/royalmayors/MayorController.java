@@ -174,6 +174,12 @@ public final class MayorController implements Listener {
             if (fresh) {
                 Bukkit.getPluginManager().callEvent(new ElectionCloseEvent(closed.number(), closed.winner(),
                         closed.minister(), closed.total()));
+                // players online now see the result here, so they don't get it again on their next join
+                if (settings().announceClose && closed.winner() != null) {
+                    for (Player player : Bukkit.getOnlinePlayers()) {
+                        service.claimResult(player.getUniqueId(), closed.id());
+                    }
+                }
                 if (settings().announceClose) {
                     if (closed.winner() != null) {
                         broadcast("announce-result", "number", Integer.toString(closed.number()),
@@ -261,6 +267,9 @@ public final class MayorController implements Listener {
         UUID id = player.getUniqueId();
         service.seen(id, player.getFirstPlayed());
         Snapshot snap = snapshot;
+        if (remind) {
+            resultOnJoin(player, snap);
+        }
         if (snap.election() == null || !snap.election().open()) {
             return;
         }
@@ -281,6 +290,41 @@ public final class MayorController implements Listener {
                 }
             }
         }));
+    }
+
+    // a one-time line for a player who was away when the last election was counted
+    private void resultOnJoin(Player player, Snapshot snap) {
+        Settings s = settings();
+        ElectionRow closed = snap.lastClosed();
+        if (!s.announceClose || s.resultOnJoin.isZero() || closed == null || closed.winner() == null
+                || closed.closesAt() + s.resultOnJoin.toMillis() <= snap.now()) {
+            return;
+        }
+        long first = player.getFirstPlayed();
+        if (first <= 0 || first >= closed.closesAt()) {
+            return; // new since the close: the result is not news to them
+        }
+        TermRow term = snap.term();
+        List<String> perks = new ArrayList<>();
+        if (term != null && term.electionId() != null && term.electionId() == closed.id()) {
+            for (String perk : term.perks()) {
+                perks.add(perkName(perk));
+            }
+        }
+        String perkText = perks.isEmpty() ? lang().raw("none") : String.join(", ", perks);
+        service.claimResult(player.getUniqueId(), closed.id()).thenAccept(isNew -> {
+            if (!isNew) {
+                return;
+            }
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                if (player.isOnline()) {
+                    lang().send(player, "join-result", "number", Integer.toString(closed.number()),
+                            "mayor", name(closed.winner()), "ballots", Integer.toString(closed.total()),
+                            "minister", closed.minister() == null ? lang().raw("none") : name(closed.minister()),
+                            "perks", perkText);
+                }
+            }, 40L);
+        });
     }
 
     @EventHandler

@@ -453,6 +453,28 @@ public final class Store {
     // ---- players ----
 
     /** Records the first time this server network saw the player; an earlier known time wins. */
+    /**
+     * Records that a player has been shown the result of an election. True only the first time, so the
+     * one-time message on join goes out once even when the player joins two servers of a network at once.
+     */
+    public boolean claimResult(Tx tx, UUID player, long electionId) throws SQLException {
+        try (PreparedStatement ps = tx.connection().prepareStatement(
+                tx.dialect().insertIgnore() + " INTO " + t("results_seen") + " (player_uuid, election_id) VALUES (?, ?)")) {
+            ps.setString(1, player.toString());
+            ps.setLong(2, electionId);
+            if (ps.executeUpdate() > 0) {
+                return true;
+            }
+        }
+        try (PreparedStatement ps = tx.connection().prepareStatement(
+                "UPDATE " + t("results_seen") + " SET election_id = ? WHERE player_uuid = ? AND election_id < ?")) {
+            ps.setLong(1, electionId);
+            ps.setString(2, player.toString());
+            ps.setLong(3, electionId);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
     public void seen(Tx tx, UUID player, long firstSeen) throws SQLException {
         try (PreparedStatement ps = tx.connection().prepareStatement(
                 tx.dialect().insertIgnore() + " INTO " + t("players") + " (player_uuid, first_seen) VALUES (?, ?)")) {
