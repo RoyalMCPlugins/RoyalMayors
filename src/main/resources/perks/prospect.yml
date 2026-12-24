@@ -8,6 +8,7 @@ effects:
   - id: multiply_drops
     args:
       multiplier: 1.2
+      fractional: true
     triggers:
       - block_item_drop
     filters:
@@ -19,6 +20,7 @@ minister-effects:
   - id: multiply_drops
     args:
       multiplier: 1.1
+      fractional: true
     triggers:
       - block_item_drop
     filters:

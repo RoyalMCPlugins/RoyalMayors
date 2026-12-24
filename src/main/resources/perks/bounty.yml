@@ -8,6 +8,7 @@ effects:
   - id: multiply_drops
     args:
       multiplier: 1.2
+      fractional: true
     triggers:
       - entity_item_drop
 minister-description:
@@ -16,6 +17,7 @@ minister-effects:
   - id: multiply_drops
     args:
       multiplier: 1.1
+      fractional: true
     triggers:
       - entity_item_drop
 conditions: []
