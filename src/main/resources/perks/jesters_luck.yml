@@ -1,7 +1,7 @@
 name: "&dJester's Luck"
 icon: RABBIT_FOOT
 description:
-  - "&7+50% drops from every block."
+  - "&7+50% drops from every natural block."
 requires-plugins: []
 minister: false
 effects:
@@ -10,4 +10,7 @@ effects:
       multiplier: 1.5
     triggers:
       - block_item_drop
+    # blocks a player placed are left out, or placing and breaking them again would copy items
+    filters:
+      player_placed: false
 conditions: []

@@ -190,6 +190,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         }
         val firstRun = !File(dataFolder, "candidates").exists() && !File(dataFolder, "perks").exists()
         if (!firstRun) {
+            upgradeBundledPerks()
             return
         }
         val index = getResource("bundled-content.txt") ?: return
@@ -198,6 +199,37 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
                 if (getResource(line) != null) {
                     saveResource(line, false)
                 }
+            }
+        }
+    }
+
+    // Perk files that shipped with a bug. A copy the owner never edited is replaced with the fixed one (the old
+    // copy is kept next to it as .old); an edited copy is left alone and the console says what to change.
+    private fun upgradeBundledPerks() {
+        for ((path, fix) in FIXED_PERKS) {
+            val file = File(dataFolder, path)
+            if (!file.isFile) {
+                continue
+            }
+            val text = try {
+                file.readText()
+            } catch (e: IOException) {
+                continue
+            }
+            if (text.contains("player_placed")) {
+                continue
+            }
+            if (sha256(text.replace("\r\n", "\n")) in fix.oldHashes) {
+                try {
+                    file.copyTo(File(dataFolder, "$path.old"), overwrite = true)
+                    saveResource(path, true)
+                    logger.info("Updated $path: ${fix.reason}")
+                } catch (e: Exception) {
+                    logger.warning("Could not update $path (${e.message}). ${fix.reason}")
+                }
+            } else {
+                logger.warning("$path was edited, so it was not updated. ${fix.reason} Add `player_placed: false` "
+                        + "under its filters.")
             }
         }
     }
@@ -221,5 +253,28 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
             } catch (ignored: Exception) {
             }
         }
+    }
+
+    private class PerkFix(val oldHashes: Set<String>, val reason: String)
+
+    private companion object {
+        // SHA-256 of each file as 2026.50.0 wrote it
+        val FIXED_PERKS = mapOf(
+            "perks/jesters_luck.yml" to PerkFix(
+                setOf("a560f1b2dfecc84180524e7e1bcac01ded0d6fe5ec697a043ba59638c7abcc58"),
+                "Jester's Luck multiplied drops from blocks players placed, which copied items."
+            ),
+            "perks/prospect.yml" to PerkFix(
+                setOf("a3d3b199681e146a93f051e724c257e267daa41e06d16f040430ba2a0d8cdb2c"),
+                "Prospector multiplied drops from ores players placed, which copied items."
+            ),
+            "perks/harvest_season.yml" to PerkFix(
+                setOf("438a6e8a41687a945e5bf1828ee5866c76f6602ea9a84c1f8a1987190101878a"),
+                "Harvest Season multiplied placed melons, pumpkins and sugar cane, which copied items."
+            ),
+        )
+
+        fun sha256(text: String): String = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
 }
