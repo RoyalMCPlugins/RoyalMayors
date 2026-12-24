@@ -71,26 +71,24 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         val serverId = try {
             ServerId.resolve(storage?.getString("server-id", "") ?: "", dataFolder.toPath())
         } catch (e: IOException) {
-            logger.severe("Could not read or write the server id file: ${e.message}. Disabling RoyalMayors.")
-            server.pluginManager.disablePlugin(this)
+            com.mystipixel.royalcommon.util.Startup.fail(this, "Could not read or write the server id file", e)
             return
         }
         val db = try {
             Database.open(dataFolder, storage, logger)
         } catch (e: SQLException) {
-            logger.severe("Could not open the database: ${e.message}. Disabling RoyalMayors.")
-            server.pluginManager.disablePlugin(this)
+            com.mystipixel.royalcommon.util.Startup.fail(this, "Could not open the database", e)
             return
         }
         this.database = db
         val executor = DbExecutor("RoyalMayors", MainThread.bukkit(this), logger)
         this.dbExecutor = executor
         val electionService = try {
-            ElectionService(Store(db), executor, serverId, logger, { settings() }, { content },
-                { name -> server.pluginManager.getPlugin(name) != null })
+            ElectionService(Store(db), executor, serverId, logger, { settings() }, { content }, ::isInstalled)
         } catch (e: SQLException) {
-            logger.severe("Could not prepare the election tables: ${e.message}. Disabling RoyalMayors.")
-            server.pluginManager.disablePlugin(this)
+            database?.close()
+            database = null
+            com.mystipixel.royalcommon.util.Startup.fail(this, "Could not prepare the election tables", e)
             return
         }
         this.service = electionService
@@ -124,10 +122,19 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         // other plugins (EcoMinions) finish enabling after us; hook them a tick later
         server.scheduler.runTask(this, Runnable {
             MinionHook.init(logger)
+            refreshInstalled()
             PerkLayer.compile(this, content)
             controller.start()
         })
         logger.info("RoyalMayors enabled with ${content.candidates().size} candidates and ${content.perks().size} perks.")
+    }
+
+    // eco cancels all of the plugin's tasks on every reload, including the one at the end of startup, and then
+    // calls this; repeating tasks must be started here or they stop for good
+    override fun createTasks() {
+        val controller = controller ?: return
+        server.scheduler.runTaskTimer(this, Runnable { refreshInstalled() }, 100L, 100L)
+        controller.startPolling()
     }
 
     override fun handleReload() {
@@ -148,6 +155,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
     }
 
     private fun loadFiles() {
+        refreshInstalled()
         val file = File(dataFolder, "config.yml")
         val yaml = YamlConfiguration()
         try {
@@ -164,10 +172,38 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
             }
         }
         messages = Messages.load(this, logger)
-        content.load(dataFolder) { name -> server.pluginManager.getPlugin(name) != null }
+        content.load(dataFolder, ::isInstalled)
         eligibility.load(settings())
         loadKey()
     }
+
+    // Names of installed plugins and loaded eco extensions, lower case. Built on the main thread (extensions can
+    // be reloaded there) and read from the database thread when a ballot is drawn.
+    @Volatile
+    private var installed: Set<String> = emptySet()
+
+    /** Main thread: lists installed plugins and eco extensions such as RoyalGarden, which has no plugin.yml. */
+    fun refreshInstalled() {
+        val names = HashSet<String>()
+        for (plugin in server.pluginManager.plugins) {
+            names += plugin.name.lowercase()
+            try {
+                if (plugin is com.willfp.eco.core.EcoPlugin && plugin.isEnabled && plugin.isSupportingExtensions) {
+                    plugin.extensionLoader.loadedExtensions.forEach { names += it.name.lowercase() }
+                }
+            } catch (e: Exception) {
+                // keep what we have for this plugin; the next refresh tries again
+            } catch (e: LinkageError) {
+            }
+        }
+        installed = names
+    }
+
+    /**
+     * Whether a plugin or an eco extension is installed. Extensions only show up once their host plugin has
+     * enabled, which for RoyalSkyblock is after RoyalMayors.
+     */
+    fun isInstalled(name: String): Boolean = name.lowercase() in installed
 
     private fun loadKey() {
         val name = settings().keyFile
@@ -190,6 +226,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         }
         val firstRun = !File(dataFolder, "candidates").exists() && !File(dataFolder, "perks").exists()
         if (!firstRun) {
+            upgradeBundledPerks()
             return
         }
         val index = getResource("bundled-content.txt") ?: return
@@ -198,6 +235,68 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
                 if (getResource(line) != null) {
                     saveResource(line, false)
                 }
+            }
+        }
+    }
+
+    // Perk files that shipped with a bug. A copy the owner never edited is replaced with the fixed one (the old
+    // copy is kept next to it as .old); an edited copy is left alone and the console says once what to change.
+    private fun upgradeBundledPerks() {
+        val notedFile = File(dataFolder, "perks/.fixes-noted")
+        val noted = if (notedFile.isFile) notedFile.readLines().map { it.trim() }.toMutableSet() else mutableSetOf()
+        var notedChanged = false
+        // perks added in a later version are copied once; a file the owner deleted afterwards stays deleted.
+        // They do nothing until a candidate lists them.
+        for (path in if (File(dataFolder, "perks").isDirectory) ADDED_PERKS else emptyList()) {
+            val key = "added:$path"
+            if (key in noted) {
+                continue
+            }
+            val file = File(dataFolder, path)
+            if (!file.exists() && getResource(path) != null) {
+                try {
+                    saveResource(path, false)
+                } catch (e: Exception) {
+                    // checked below
+                }
+                if (!file.isFile) {
+                    continue // try again next start
+                }
+                logger.info("Added the new perk file $path. Add its id to a candidate's perks to use it.")
+            }
+            noted.add(key)
+            notedChanged = true
+        }
+        for ((path, fix) in FIXED_PERKS) {
+            val file = File(dataFolder, path)
+            if (!file.isFile) {
+                continue
+            }
+            val text = try {
+                file.readText()
+            } catch (e: IOException) {
+                continue
+            }
+            if (sha256(text.replace("\r\n", "\n")) in fix.oldHashes) {
+                try {
+                    file.copyTo(File(dataFolder, "$path.old"), overwrite = true)
+                    saveResource(path, true)
+                    logger.info("Updated $path: ${fix.reason} Your previous copy is $path.old.")
+                } catch (e: Exception) {
+                    logger.warning("Could not update $path (${e.message}). ${fix.reason} ${fix.hint ?: ""}")
+                }
+            } else if (fix.hint != null && path !in noted && !text.contains("player_placed")) {
+                logger.warning("$path was edited, so it was not updated. ${fix.reason} ${fix.hint} "
+                        + "This warning is shown once.")
+                noted.add(path)
+                notedChanged = true
+            }
+        }
+        if (notedChanged) {
+            try {
+                notedFile.writeText(noted.joinToString("\n", postfix = "\n"))
+            } catch (e: IOException) {
+                // only means the warning shows again next start
             }
         }
     }
@@ -221,5 +320,61 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
             } catch (ignored: Exception) {
             }
         }
+    }
+
+    // hint is null for an improvement: an edited copy is then left alone without a warning
+    private class PerkFix(val oldHashes: Set<String>, val reason: String, val hint: String? = null)
+
+    private companion object {
+        /** Perk files added after the first release, copied once onto servers that already have a perks folder. */
+        val ADDED_PERKS = listOf("perks/contest_season.yml", "perks/prize_pool.yml")
+
+        // SHA-256 of each file as 2026.50.0 wrote it
+        val FIXED_PERKS = mapOf(
+            "perks/jesters_luck.yml" to PerkFix(
+                setOf("a560f1b2dfecc84180524e7e1bcac01ded0d6fe5ec697a043ba59638c7abcc58"),
+                "Jester's Luck multiplied drops from blocks players placed, which copied items.",
+                "Add `player_placed: false` under its filters, and leave out blocks that can fall (sand, gravel, "
+                        + "anvils, concrete powder) and two-block blocks (doors, beds, tall flowers)."
+            ),
+            "perks/prospect.yml" to PerkFix(
+                setOf("a3d3b199681e146a93f051e724c257e267daa41e06d16f040430ba2a0d8cdb2c"),
+                "Prospector multiplied drops from ores players placed, which copied items.",
+                "Add `player_placed: false` under its filters."
+            ),
+            "perks/harvest_season.yml" to PerkFix(
+                setOf("438a6e8a41687a945e5bf1828ee5866c76f6602ea9a84c1f8a1987190101878a"),
+                "Harvest Season multiplied placed melons, pumpkins and sugar cane, which copied items.",
+                "Move melon, pumpkin and sugar_cane into a second effect with `player_placed: false`. Don't add it "
+                        + "to the crops: planted crops count as placed, so that would turn their bonus off."
+            ),
+            "perks/high_interest.yml" to PerkFix(
+                setOf("ee14c2e81387ac9bf0343489f0db89da6d4d33b73c163df6e7efcddc41b02b1a"),
+                "It is no longer drawn on servers without a bank."
+            ),
+            "perks/thrift.yml" to PerkFix(
+                setOf("afdc159f0039dee699a5c7f96a4ff379ac41968cebbdaea2f925b798101b3741"),
+                "It is no longer drawn on servers without RoyalAuctions or RoyalBazaar."
+            ),
+            "perks/tycoons_deal.yml" to PerkFix(
+                setOf("418ac96a176ad1eecea8981347bd481e69829533cf85981ba1f7d05a65cbb717"),
+                "It is no longer drawn on servers without a market or bank to discount."
+            ),
+            "perks/tireless.yml" to PerkFix(
+                setOf("f84a698fa4ae4f1e1b364716c003d5da570d848ee0cad40084671755a9c7c401"),
+                "It is no longer drawn on servers where RoyalHunger stops hunger."
+            ),
+            "perks/topsy_turvy.yml" to PerkFix(
+                setOf("5169523ddc3f424ec1724b7f2c0149db14bc12d24951192c83c968a5616bf356"),
+                "It is no longer drawn on servers where RoyalHunger stops hunger."
+            ),
+            "perks/low_fees.yml" to PerkFix(
+                setOf("e1fca7a7a67022ae3ba64ce5ce0c752095a46cb32a35cd3d227acf25be5ad5b9"),
+                "It now also lowers the auction sales tax, when that tax is turned on."
+            ),
+        )
+
+        fun sha256(text: String): String = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
 }

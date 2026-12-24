@@ -61,7 +61,9 @@ weight: 10
 name: "&eHarvest Season"
 icon: WHEAT
 description: ["&7+25% crop drops."]
-requires-plugins: []
+requires-plugins: []      # all of these must be installed (plugins or eco extensions such as RoyalGarden)
+requires-any-plugins: []  # at least one of these, when the list is not empty
+conflicts-plugins: []     # never drawn when one of these is installed
 minister: true            # false: never drawn as a minister perk
 effects:
   - id: multiply_drops
@@ -92,11 +94,18 @@ A file with an error keeps its last good version on reload.
 | Key | Read by | Effect |
 | --- | --- | --- |
 | `auction_fee` | RoyalAuctions | listing fee |
+| `auction_tax` | RoyalAuctions | sales tax on a sold listing (when the tax is turned on) |
 | `bazaar_spread` | RoyalBazaar | buy/sell spread, never below `trading.min-spread-multiplier` |
 | `bank_interest` | RoyalBank, RoyalSkyblock bank | interest rate (server-wide) |
 | `upgrade_cost` | RoyalSkyblock | island upgrade prices |
 | `garden_visitor_timer` | RoyalGarden | visitor interval |
 | `garden_pest_rate` | RoyalGarden | pest chance |
+| `contest_frequency` | RoyalContests | contests per scheduled slot, rounded (server-wide, 1 to 10) |
+| `contest_medals` | RoyalContests | medals of every bracket, rounded; needs `medals:` in brackets.yml (server-wide, 1 to 10) |
+| `contest_brackets` | RoyalContests | `top-percent` of every bracket, up to 100 (server-wide, 1 to 10) |
+
+After an upgrade, perk files added in a newer version (such as `contest_season` and `prize_pool`) are copied once
+into `perks/`, but candidate files are not changed: add the perk ids to a candidate's `perks:` list to use them.
 
 Each plugin clamps the value to its own safe range and behaves exactly as before when RoyalMayors is not
 installed. Other plugins can read any key by reflection from

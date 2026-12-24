@@ -14,6 +14,7 @@ perks/builders_discount.yml
 perks/calm_waters.yml
 perks/career_day.yml
 perks/combat_drills.yml
+perks/contest_season.yml
 perks/deep_veins.yml
 perks/fishing_lessons.yml
 perks/garden_visitors.yml
@@ -31,6 +32,7 @@ perks/ore_rush.yml
 perks/overtime.yml
 perks/pest_control.yml
 perks/pet_training.yml
+perks/prize_pool.yml
 perks/prospect.yml
 perks/quick_study.yml
 perks/scholars_insight.yml

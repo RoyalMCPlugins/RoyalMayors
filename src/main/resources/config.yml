@@ -42,7 +42,8 @@ eligibility:
   min-playtime: 2h
   # Time since the network first saw the account.
   min-account-age: 1d
-  # Accounts first seen after an election opened wait for the next one.
+  # Accounts first seen after an election opened wait for the next one. This is not applied until the
+  # first mayor takes office, so everyone can vote in the very first election.
   seen-before-election-opened: true
   econguard:
     refuse-young: true
@@ -69,6 +70,9 @@ announcements:
     - 1h
     - 10m
   remind-on-join: true
+  # Players who were away when an election was counted see the result once on their next join, for this long
+  # after the close. 0 turns it off. Needs election-closes: true.
+  result-on-join: 7d
 
 storage:
   # sqlite, or mysql for several servers sharing one election.

@@ -3,6 +3,8 @@ icon: GOLD_BLOCK
 description:
   - "&7Auction fees and Bazaar spread cut by 10%."
 requires-plugins: []
+# any one of these is enough; with none of them the perk does nothing, so it is not drawn
+requires-any-plugins: [RoyalAuctions, RoyalBazaar]
 minister: true
 effects:
   - id: royal_modifier

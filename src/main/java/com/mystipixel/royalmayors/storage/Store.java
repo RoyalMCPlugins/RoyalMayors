@@ -62,6 +62,10 @@ public final class Store {
     }
 
     /** Latest election whose voting really ran (not skipped), for "last result". */
+    public ElectionRow lastClosed(Tx tx) throws SQLException {
+        return oneElection(tx, "SELECT * FROM " + t("elections") + " WHERE status <> 'open' ORDER BY id DESC LIMIT 1");
+    }
+
     public ElectionRow lastFinished(Tx tx) throws SQLException {
         return oneElection(tx, "SELECT * FROM " + t("elections") + " WHERE status IN ('tallied','extended') "
                 + "ORDER BY id DESC LIMIT 1");
@@ -384,6 +388,17 @@ public final class Store {
 
     // ---- terms ----
 
+    /** Whether anyone took office before {@code at}: false while a server waits for its first mayor. */
+    public boolean termStartedBefore(Tx tx, long at) throws SQLException {
+        try (PreparedStatement ps = tx.connection().prepareStatement(
+                "SELECT 1 FROM " + t("terms") + " WHERE started_at < ? LIMIT 1")) {
+            ps.setLong(1, at);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     public TermRow currentTerm(Tx tx) throws SQLException {
         try (Statement s = tx.connection().createStatement();
              ResultSet rs = s.executeQuery("SELECT * FROM " + t("terms") + " ORDER BY id DESC LIMIT 1")) {
@@ -436,6 +451,33 @@ public final class Store {
     }
 
     // ---- players ----
+
+    /**
+     * Records that a player has been shown the result of an election. True only the first time, so the
+     * one-time message on join goes out once even when the player joins two servers of a network at once.
+     */
+    public boolean claimResult(Tx tx, UUID player, long electionId) throws SQLException {
+        // elections counted before this feature existed were already announced live: never repeat those
+        String from = state(tx, "results-seen-from");
+        if (from != null && electionId <= Long.parseLong(from)) {
+            return false;
+        }
+        try (PreparedStatement ps = tx.connection().prepareStatement(
+                tx.dialect().insertIgnore() + " INTO " + t("results_seen") + " (player_uuid, election_id) VALUES (?, ?)")) {
+            ps.setString(1, player.toString());
+            ps.setLong(2, electionId);
+            if (ps.executeUpdate() > 0) {
+                return true;
+            }
+        }
+        try (PreparedStatement ps = tx.connection().prepareStatement(
+                "UPDATE " + t("results_seen") + " SET election_id = ? WHERE player_uuid = ? AND election_id < ?")) {
+            ps.setLong(1, electionId);
+            ps.setString(2, player.toString());
+            ps.setLong(3, electionId);
+            return ps.executeUpdate() > 0;
+        }
+    }
 
     /** Records the first time this server network saw the player; an earlier known time wins. */
     public void seen(Tx tx, UUID player, long firstSeen) throws SQLException {

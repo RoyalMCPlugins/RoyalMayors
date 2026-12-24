@@ -25,6 +25,7 @@ import java.util.logging.Logger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ElectionServiceTest {
@@ -303,5 +304,161 @@ class ElectionServiceTest {
         String cand = snap.candidates().get(0).candidateId();
         assertEquals(CastResult.TOO_NEW, service.cast(snap.election().id(), new ElectionService.Voter(fresh, null), cand).get());
         assertEquals(CastResult.NEW, service.cast(snap.election().id(), new ElectionService.Voter(old, null), cand).get());
+    }
+
+    private void onlyTwoCandidates() throws Exception {
+        Path two = dir.resolve("two");
+        Files.createDirectories(two.resolve("perks"));
+        Files.createDirectories(two.resolve("candidates"));
+        for (int i = 0; i < 2; i++) {
+            Files.writeString(two.resolve("perks/p" + i + ".yml"), "name: P" + i + "\neffects: []\n");
+            Files.writeString(two.resolve("candidates/c" + i + ".yml"),
+                    "name: C" + i + "\ntype: regular\nperks: [p" + i + "]\n");
+        }
+        content.load(two.toFile(), p -> true);
+    }
+
+    private int electionRows() throws Exception {
+        return store.database().tx().inTransaction(tx -> store.electionCount(tx));
+    }
+
+    @Test
+    void tooFewCandidatesStoresNothingAndOpensOnceThereAreEnough() throws Exception {
+        onlyTwoCandidates();
+        for (int i = 0; i < 5; i++) {
+            assertNull(service.tick().election());
+        }
+        assertEquals(0, electionRows());
+        content.load(dir.toFile(), p -> true);
+        Snapshot snap = service.tick();
+        assertTrue(snap.electionOpen());
+        assertEquals(1, snap.election().number());
+    }
+
+    @Test
+    void aRefusedStartUsesUpNothing() throws Exception {
+        Snapshot snap = service.tick();
+        service.cast(snap.election().id(), new ElectionService.Voter(UUID.randomUUID(), null),
+                snap.candidates().get(0).candidateId()).get();
+        service.forceEnd("test").get();
+        service.tick();
+        int before = electionRows();
+        onlyTwoCandidates();
+        assertEquals("not-enough", service.startNow("test", Duration.ofMinutes(10)).get());
+        assertEquals(before, electionRows());
+        assertEquals(ElectionRow.TALLIED, service.snapshot().election().status());
+    }
+
+    @Test
+    void skippingWithNobodyInOfficeDoesNotReopenAtOnce() throws Exception {
+        service.tick();
+        assertEquals("ok-no-mayor", service.skip("test").get());
+        Snapshot after = service.tick();
+        assertEquals(ElectionRow.SKIPPED, after.election().status());
+        assertTrue(after.nextOpensAt() > System.currentTimeMillis() + Duration.ofDays(1).toMillis());
+    }
+
+    @Test
+    void anEmptyElectionPurgesOldBallots() throws Exception {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.loadFromString("ballot:\n  keep-ballots-for: 1\n  specials:\n    every: 0\neligibility:\n"
+                + "  min-account-age: 0\n  seen-before-election-opened: false\n");
+        settings = new Settings(yaml, Logger.getLogger("test"));
+        Snapshot snap = service.tick();
+        long first = snap.election().id();
+        service.cast(first, new ElectionService.Voter(UUID.randomUUID(), "h1"), snap.candidates().get(0).candidateId()).get();
+        service.forceEnd("test").get();
+        service.tick();
+        assertEquals("ok", service.startNow("test", Duration.ofMinutes(10)).get());
+        service.forceEnd("test").get();
+        service.tick();
+        assertEquals(ElectionRow.EXTENDED,
+                store.database().tx().inTransaction(tx -> store.election(tx, first + 1)).status());
+        assertEquals(0, (int) store.database().tx().inTransaction(tx -> store.counts(tx, first)).values().stream()
+                .mapToInt(Integer::intValue).sum());
+    }
+
+    @Test
+    void theFirstElectionOnANewServerAcceptsPlayersWhoJoinedAfterItOpened() throws Exception {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.loadFromString("ballot:\n  min-ballots: 0\n  specials:\n    every: 0\neligibility:\n  min-account-age: 0\n"
+                + "  seen-before-election-opened: true\n");
+        settings = new Settings(yaml, Logger.getLogger("test"));
+        Snapshot snap = service.tick();
+        assertTrue(!snap.joinCutoff());
+        long id = snap.election().id();
+        String cand = snap.candidates().get(0).candidateId();
+        UUID late = UUID.randomUUID();
+        service.seen(late, System.currentTimeMillis() + 1000).get();
+        assertEquals(CastResult.NEW, service.cast(id, new ElectionService.Voter(late, null), cand).get());
+        service.forceEnd("test").get();
+        service.tick();
+
+        // once a mayor has taken office, the rule applies again
+        assertEquals("ok", service.startNow("test", Duration.ofMinutes(10)).get());
+        Snapshot next = service.snapshot();
+        assertTrue(next.joinCutoff());
+        UUID newcomer = UUID.randomUUID();
+        service.seen(newcomer, System.currentTimeMillis() + 60_000).get();
+        UUID regular = UUID.randomUUID();
+        service.seen(regular, System.currentTimeMillis() - Duration.ofDays(30).toMillis()).get();
+        String other = next.candidates().get(0).candidateId();
+        assertEquals(CastResult.LATE,
+                service.cast(next.election().id(), new ElectionService.Voter(newcomer, null), other).get());
+        assertEquals(CastResult.NEW,
+                service.cast(next.election().id(), new ElectionService.Voter(regular, null), other).get());
+    }
+
+    @Test
+    void anAppointedMayorDoesNotLockPlayersOutOfTheFirstElection() throws Exception {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.loadFromString("ballot:\n  specials:\n    every: 0\neligibility:\n  min-account-age: 0\n"
+                + "  seen-before-election-opened: true\n");
+        settings = new Settings(yaml, Logger.getLogger("test"));
+        Snapshot snap = service.tick();
+        assertEquals("ok", service.setMayor("test", "c3", null).get());
+        UUID late = UUID.randomUUID();
+        service.seen(late, System.currentTimeMillis() + 1000).get();
+        String cand = snap.candidates().get(0).candidateId();
+        assertTrue(!service.snapshot().joinCutoff());
+        assertEquals(CastResult.NEW, service.cast(snap.election().id(), new ElectionService.Voter(late, null), cand).get());
+    }
+
+    @Test
+    void timeSpentPausedIsAddedBackToTheElection() throws Exception {
+        Snapshot snap = service.tick();
+        long closes = snap.election().closesAt();
+        assertEquals("paused", service.pause("test", true).get());
+        assertEquals("already-paused", service.pause("test", true).get());
+        assertEquals("paused", service.forceEnd("test").get());
+        Thread.sleep(50);
+        assertEquals("resumed", service.pause("test", false).get());
+        assertEquals("not-paused", service.pause("test", false).get());
+        long after = service.snapshot().election().closesAt();
+        assertTrue(after >= closes + 40, "closes later by the paused time");
+    }
+
+    @Test
+    void oneCandidateCannotBeMayorAndMinister() throws Exception {
+        service.tick();
+        assertEquals("same", service.setMayor("test", "c3", "c3").get());
+    }
+
+    @Test
+    void aStaffVoidIsVisibleToTheMenus() throws Exception {
+        Snapshot snap = service.tick();
+        UUID a = UUID.randomUUID();
+        service.cast(snap.election().id(), new ElectionService.Voter(a, null), snap.candidates().get(0).candidateId()).get();
+        service.voidBallot("test", a).get();
+        assertEquals(ElectionService.BARRED, service.ballotRaw(snap.election().id(), a).get());
+    }
+
+    @Test
+    void aResultIsClaimedOncePerElection() throws Exception {
+        UUID a = UUID.randomUUID();
+        assertTrue(service.claimResult(a, 5).get());
+        assertFalse(service.claimResult(a, 5).get());
+        assertFalse(service.claimResult(a, 4).get(), "an older election never shows again");
+        assertTrue(service.claimResult(a, 6).get());
     }
 }

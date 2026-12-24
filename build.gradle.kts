@@ -18,7 +18,9 @@ repositories {
     maven("https://repo.papermc.io/repository/maven-public/")
     maven("https://repo.auxilor.io/repository/maven-public/")
     exclusiveContent {
-        forRepository { maven("https://raw.githubusercontent.com/RoyalMCPlugins/royal-common/maven") }
+        forRepositories(
+            maven("https://raw.githubusercontent.com/RoyalMCPlugins/royal-common/maven"),
+        )
         filter { includeGroup("com.github.joogiebear") }
     }
     maven("https://repo.extendedclip.com/content/repositories/placeholderapi/")
@@ -28,7 +30,7 @@ dependencies {
     compileOnly("com.willfp:eco:$ecoVersion")
 
     // Shared storage helpers (transactions, leases, server id). Shaded and relocated below.
-    implementation("com.github.joogiebear:royal-common:2026.42.0")
+    implementation("com.github.joogiebear:royal-common:2026.52.0")
 
     compileOnly("org.jetbrains:annotations:26.0.2")
     compileOnly("org.jetbrains.kotlin:kotlin-stdlib:2.3.0")

@@ -46,12 +46,17 @@ public final class ElectionService {
     private final Store store;
     private final DbExecutor db;
     private final Lease lease;
+    private final com.mystipixel.royalcommon.storage.DuplicateServerCheck duplicates;
     private final String serverId;
     private final Logger logger;
     private final Supplier<Settings> settings;
     private final Supplier<Content> content;
     private final Predicate<String> pluginPresent;
     private final Random random = new SecureRandom();
+    /** When the console was last told an election could not open for want of candidates (database thread). */
+    private volatile long shortWarnedAt;
+    private boolean beatFailWarned;
+    private static final long SHORT_WARN_EVERY = Duration.ofHours(1).toMillis();
 
     public ElectionService(Store store, DbExecutor db, String serverId, Logger logger, Supplier<Settings> settings,
                            Supplier<Content> content, Predicate<String> pluginPresent) throws SQLException {
@@ -64,6 +69,10 @@ public final class ElectionService {
         this.pluginPresent = pluginPresent;
         this.lease = new Lease(store.database().tx(), store.database().prefix(), serverId);
         this.lease.createTable();
+        // warns once when another running server uses the same server id, which would split the lease
+        this.duplicates = new com.mystipixel.royalcommon.storage.DuplicateServerCheck(store.database().tx(),
+                store.database().prefix(), serverId, logger);
+        this.duplicates.createTable();
     }
 
     // ---------------------------------------------------------------- tick
@@ -76,6 +85,13 @@ public final class ElectionService {
         } catch (SQLException e) {
             holder = false;
             logger.log(Level.WARNING, "Could not renew the election lease", e);
+        }
+        try {
+            duplicates.beat();
+            beatFailWarned = false;
+        } catch (SQLException e) {
+            logger.log(beatFailWarned ? Level.FINE : Level.WARNING, "Duplicate server check failed", e);
+            beatFailWarned = true;
         }
         if (holder) {
             boolean paused = store.database().tx().inTransaction(tx -> "1".equals(store.state(tx, "paused")));
@@ -97,11 +113,14 @@ public final class ElectionService {
             boolean paused = "1".equals(store.state(tx, "paused"));
             long next = 0;
             if (latest != null && !latest.open()) {
-                Instant close = settings.get().calendar.upcomingClose(Instant.ofEpochMilli(latest.closesAt()),
-                        Instant.ofEpochMilli(now));
-                next = Math.max(now, settings.get().calendar.openFor(close).toEpochMilli());
+                Instant[] window = nextWindow(latest, term, staffSkipped(tx, latest), Instant.ofEpochMilli(now),
+                        settings.get());
+                next = window == null ? 0 : Math.max(now, window[0].toEpochMilli());
             }
-            return new Snapshot(latest, candidates, counts, term, paused, now, System.currentTimeMillis(), next);
+            boolean cutoff = latest != null && store.termStartedBefore(tx, latest.opensAt());
+            ElectionRow closed = latest != null && !latest.open() ? latest : store.lastClosed(tx);
+            return new Snapshot(latest, candidates, counts, term, paused, now, System.currentTimeMillis(), next,
+                    cutoff, closed);
         });
     }
 
@@ -132,6 +151,7 @@ public final class ElectionService {
                     new Random(row.seed()));
             if (result.outcome() == Tally.Outcome.LOW_TURNOUT_EXTEND) {
                 store.finishElection(tx, electionId, ElectionRow.EXTENDED, null, null, result.totalBallots());
+                store.purgeBallots(tx, electionId, s.keepBallots);
                 store.audit(tx, now, "server", "tally", "election " + row.number() + ": " + result.totalBallots()
                         + " ballots, under the minimum; the sitting term carries on");
                 return "extended";
@@ -169,25 +189,12 @@ public final class ElectionService {
             }
             TermRow term = store.currentTerm(tx);
             Instant nowI = Instant.ofEpochMilli(now);
-            Instant close;
-            Instant open;
-            if (latest == null) {
-                if (term == null && !s.firstTermByElection) {
-                    return null;
-                }
-                close = s.calendar.firstClose(nowI);
-                open = term == null ? nowI : s.calendar.openFor(close);
-            } else {
-                if (term == null) {
-                    // nobody holds office yet (the first election was short of ballots or skipped): open again
-                    // straight away, timed like the very first election
-                    close = s.calendar.firstClose(nowI);
-                    open = nowI;
-                } else {
-                    close = s.calendar.upcomingClose(Instant.ofEpochMilli(latest.closesAt()), nowI);
-                    open = s.calendar.openFor(close);
-                }
+            Instant[] window = nextWindow(latest, term, staffSkipped(tx, latest), nowI, s);
+            if (window == null) {
+                return null;
             }
+            Instant open = window[0];
+            Instant close = window[1];
             if (nowI.isBefore(open)) {
                 return null;
             }
@@ -196,8 +203,51 @@ public final class ElectionService {
         });
     }
 
-    private void createElection(com.mystipixel.royalcommon.storage.Tx tx, long now, long opensAt, long closesAt,
-                                TermRow term, String actor) throws SQLException {
+    /**
+     * When the next election (one with no row yet) opens and closes, as {open, close}; null when none is due
+     * because the first term is appointed by staff. {@code staffSkipped} is whether staff cancelled {@code latest}.
+     */
+    static Instant[] nextWindow(ElectionRow latest, TermRow term, boolean staffSkipped, Instant now, Settings s) {
+        Calendar cal = s.calendar;
+        if (latest == null) {
+            if (term == null && !s.firstTermByElection) {
+                return null;
+            }
+            Instant close = cal.firstClose(now);
+            return new Instant[]{term == null ? now : cal.openFor(close), close};
+        }
+        if (term == null && staffSkipped && ElectionRow.SKIPPED.equals(latest.status())) {
+            // staff cancelled it: wait for the next slot on the calendar after the one it would have used, rather
+            // than open again at once. If most of that slot has already gone, open now like a first election.
+            Instant close = cal.slotOpeningAfter(Instant.ofEpochMilli(latest.closesAt()));
+            Instant open = cal.openFor(close);
+            if (!open.isBefore(now) || Duration.between(now, close).compareTo(Duration.between(open, close).dividedBy(2)) >= 0) {
+                return new Instant[]{open, close};
+            }
+        }
+        if (term == null) {
+            // nobody holds office yet (the first election was short of ballots): open again straight away, timed
+            // like the very first election
+            return new Instant[]{now, cal.firstClose(now)};
+        }
+        Instant close = cal.upcomingClose(Instant.ofEpochMilli(latest.closesAt()), now);
+        Instant open = cal.openFor(close);
+        // the server was down for most of this window: a few minutes of voting should not decide a whole term,
+        // so the sitting term runs on to the next one
+        if (open.isBefore(now) && Duration.between(now, close).compareTo(Duration.between(open, close).dividedBy(2)) < 0) {
+            close = cal.upcomingClose(close, now);
+            open = cal.openFor(close);
+        }
+        return new Instant[]{open, close};
+    }
+
+    private boolean staffSkipped(com.mystipixel.royalcommon.storage.Tx tx, ElectionRow latest) throws SQLException {
+        return latest != null && Long.toString(latest.id()).equals(store.state(tx, "staff-skipped"));
+    }
+
+    /** Opens an election, or returns false and stores nothing when too few candidates can run. */
+    private boolean createElection(com.mystipixel.royalcommon.storage.Tx tx, long now, long opensAt, long closesAt,
+                                   TermRow term, String actor) throws SQLException {
         Settings s = settings.get();
         Content c = content.get();
         int number = store.electionCount(tx) + 1;
@@ -213,12 +263,14 @@ public final class ElectionService {
         BallotDraw.Result draw = BallotDraw.draw(c.candidates(), c.perks(), pluginPresent, store.states(tx),
                 inOffice, number, rotation, s.draw, new Random(seed));
         if (!draw.enough()) {
-            store.insertElection(tx, number, opensAt, closesAt, ElectionRow.SKIPPED, seed, now);
-            store.audit(tx, now, actor, "skip", "election " + number + ": fewer than " + s.draw.minCandidates()
-                    + " candidates can run; the sitting term carries on");
-            logger.warning("Election " + number + " did not open: fewer than " + s.draw.minCandidates()
-                    + " candidates are available. Add candidates or lower ballot.min-candidates.");
-            return;
+            // nothing is stored, so the calendar tries again on later ticks without filling the database
+            if (!"server".equals(actor) || now - shortWarnedAt >= SHORT_WARN_EVERY) {
+                shortWarnedAt = now;
+                logger.warning("Election " + number + " cannot open: fewer than " + s.draw.minCandidates()
+                        + " candidates are available. Add candidates or lower ballot.min-candidates."
+                        + (term == null ? "" : " The sitting term carries on."));
+            }
+            return false;
         }
         long id = store.insertElection(tx, number, opensAt, closesAt, ElectionRow.OPEN, seed, now);
         store.insertCandidates(tx, id, draw.candidates());
@@ -230,6 +282,8 @@ public final class ElectionService {
             names.add(d.candidateId());
         }
         store.audit(tx, now, actor, "open", "election " + number + ": " + String.join(", ", names));
+        shortWarnedAt = 0;
+        return true;
     }
 
     // ---------------------------------------------------------------- ballots
@@ -247,11 +301,12 @@ public final class ElectionService {
             store.lockElection(tx, electionId);
             ElectionRow row = store.election(tx, electionId);
             long now = store.now(tx);
+            // paused first: past the old close time an election that is paused is still not closed
+            if (row != null && row.open() && "1".equals(store.state(tx, "paused"))) {
+                return CastResult.PAUSED;
+            }
             if (row == null || !row.open() || now < row.opensAt() || now >= row.closesAt()) {
                 return CastResult.CLOSED;
-            }
-            if ("1".equals(store.state(tx, "paused"))) {
-                return CastResult.PAUSED;
             }
             boolean known = false;
             for (DrawnCandidate d : store.candidates(tx, electionId)) {
@@ -265,7 +320,10 @@ public final class ElectionService {
                     && (firstSeen == null || firstSeen + s.minAccountAge.toMillis() > now)) {
                 return CastResult.TOO_NEW;
             }
-            if (s.seenBeforeOpen && (firstSeen == null || firstSeen >= row.opensAt())) {
+            // While the server waits for its first mayor nobody can have joined before the election opened, so the
+            // rule would bar everyone; account age and playtime still apply.
+            if (s.seenBeforeOpen && (firstSeen == null || firstSeen >= row.opensAt())
+                    && store.termStartedBefore(tx, row.opensAt())) {
                 return CastResult.LATE;
             }
             String existing = store.ballotOf(tx, electionId, voter.player());
@@ -301,6 +359,20 @@ public final class ElectionService {
         }));
     }
 
+    /** The stored choice as it is, including the void markers ({@link #VOID}, {@link #BARRED}); null for none. */
+    public CompletableFuture<String> ballotRaw(long electionId, UUID player) {
+        return db.submit("ballot", () -> store.database().tx().inTransaction(tx -> store.ballotOf(tx, electionId, player)));
+    }
+
+    /** True the first time this player is shown this election's result; false after, or on a database error. */
+    public CompletableFuture<Boolean> claimResult(UUID player, long electionId) {
+        return db.submit("result-seen", () -> store.database().tx().inTransaction(
+                tx -> store.claimResult(tx, player, electionId))).exceptionally(error -> {
+            logger.log(Level.WARNING, "Could not record that a player saw the election result", error);
+            return false;
+        });
+    }
+
     public CompletableFuture<Void> seen(UUID player, long firstPlayed) {
         return db.<Void>submit("seen", () -> store.database().tx().inTransaction(tx -> {
             long now = store.now(tx);
@@ -315,12 +387,50 @@ public final class ElectionService {
 
     // ---------------------------------------------------------------- admin
 
+    /**
+     * Pauses or resumes the calendar. Time spent paused does not count: on resume the open election closes
+     * that much later, so voters keep the time they had left.
+     */
     public CompletableFuture<String> pause(String actor, boolean paused) {
         return db.submit("pause", () -> store.database().tx().inTransaction(tx -> {
-            store.setState(tx, "paused", paused ? "1" : null);
-            store.audit(tx, store.now(tx), actor, paused ? "pause" : "resume", null);
+            store.lockCalendar(tx);
+            long now = store.now(tx);
+            boolean was = "1".equals(store.state(tx, "paused"));
+            if (paused == was) {
+                return paused ? "already-paused" : "not-paused";
+            }
+            String detail = null;
+            if (paused) {
+                store.setState(tx, "paused", "1");
+                store.setState(tx, "paused-at", Long.toString(now));
+            } else {
+                long since = parseLong(store.state(tx, "paused-at"), now);
+                store.setState(tx, "paused", null);
+                store.setState(tx, "paused-at", null);
+                Long openId = store.lockLatestElection(tx);
+                ElectionRow open = openId == null ? null : store.election(tx, openId);
+                if (open != null && open.open() && open.closesAt() > since && now > since) {
+                    long closes = open.closesAt() + (now - since);
+                    store.setCloses(tx, open.id(), closes);
+                    detail = "election " + open.number() + " closes " + Duration.ofMillis(now - since).toMinutes()
+                            + " min later";
+                }
+            }
+            store.audit(tx, now, actor, paused ? "pause" : "resume", detail);
             return paused ? "paused" : "resumed";
         }));
+    }
+
+    private static long parseLong(String value, long fallback) {
+        try {
+            return value == null ? fallback : Long.parseLong(value);
+        } catch (NumberFormatException e) {
+            return fallback;
+        }
+    }
+
+    private boolean paused(com.mystipixel.royalcommon.storage.Tx tx) throws SQLException {
+        return "1".equals(store.state(tx, "paused"));
     }
 
     /** Closes the open election now; the next tick counts it. */
@@ -329,6 +439,9 @@ public final class ElectionService {
             ElectionRow latest = lockOpen(tx);
             if (latest == null) {
                 return "no-election";
+            }
+            if (paused(tx)) {
+                return "paused";
             }
             long now = store.now(tx);
             store.setCloses(tx, latest.id(), Math.max(latest.opensAt(), now));
@@ -345,11 +458,13 @@ public final class ElectionService {
             if (latest != null && latest.open()) {
                 return "already-open";
             }
+            if (paused(tx)) {
+                return "paused";
+            }
             long now = store.now(tx);
             Duration voting = length != null ? length : settings.get().calendar.electionLength();
-            createElection(tx, now, now, now + voting.toMillis(), store.currentTerm(tx), actor);
-            ElectionRow created = store.latestElection(tx);
-            return created != null && created.open() ? "ok" : "not-enough";
+            return createElection(tx, now, now, now + voting.toMillis(), store.currentTerm(tx), actor)
+                    ? "ok" : "not-enough";
         }));
     }
 
@@ -362,8 +477,10 @@ public final class ElectionService {
             }
             long now = store.now(tx);
             store.finishElection(tx, latest.id(), ElectionRow.SKIPPED, null, null, 0);
+            store.setState(tx, "staff-skipped", Long.toString(latest.id()));
+            store.purgeBallots(tx, latest.id(), settings.get().keepBallots);
             store.audit(tx, now, actor, "skip", "election " + latest.number());
-            return "ok";
+            return store.currentTerm(tx) == null ? "ok-no-mayor" : "ok";
         }));
     }
 
@@ -452,13 +569,17 @@ public final class ElectionService {
         if (mayor == null || (ministerId != null && (minister == null || minister.special() || mayor.special()))) {
             return CompletableFuture.completedFuture("unknown");
         }
+        if (mayor.id().equals(ministerId)) {
+            return CompletableFuture.completedFuture("same");
+        }
         return db.submit("set-mayor", () -> store.database().tx().inTransaction(tx -> {
             Map<String, CandidateState> states = store.states(tx);
             List<String> perks;
             if (mayor.allPerks() || mayor.special()) {
                 perks = BallotDraw.validPerks(mayor.perks(), c.perks(), pluginPresent);
-            } else if (states.containsKey(mayor.id()) && !states.get(mayor.id()).heldPerks().isEmpty()) {
-                perks = states.get(mayor.id()).heldPerks();
+            } else if (states.containsKey(mayor.id())
+                    && !BallotDraw.usableHeld(states.get(mayor.id()), mayor, c.perks(), pluginPresent).isEmpty()) {
+                perks = BallotDraw.usableHeld(states.get(mayor.id()), mayor, c.perks(), pluginPresent);
             } else {
                 perks = BallotDraw.reset(mayor, c.perks(), pluginPresent, random).heldPerks();
             }

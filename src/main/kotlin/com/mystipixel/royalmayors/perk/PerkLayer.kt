@@ -131,6 +131,8 @@ object PerkLayer {
         MinionHook.refreshAll()
     }
 
+    private val warnedExpressions = HashSet<String>()
+
     // Server-wide value of each royal_modifier key: the plain number from the file, conditions ignored.
     private fun collectServerModifiers(compiled: Compiled, path: String, into: MutableMap<String, Double>) {
         val section = compiled.section
@@ -140,7 +142,16 @@ object PerkLayer {
             }
             val args = raw["args"] as? Map<*, *> ?: continue
             val key = args["key"]?.toString() ?: continue
-            val value = args["multiplier"]?.toString()?.toDoubleOrNull() ?: continue
+            val text = args["multiplier"]?.toString() ?: continue
+            val value = text.toDoubleOrNull()
+            if (value == null) {
+                if (warnedExpressions.add("$key=$text")) {
+                    Bukkit.getLogger().warning("[RoyalMayors] royal_modifier $key uses '$text'. Expressions work for "
+                            + "values read per player, but server-wide values (bank and Skyblock interest, Garden "
+                            + "timers) need a plain number, so this perk does nothing there.")
+                }
+                continue
+            }
             into.merge(key, value) { a, b -> a * b }
         }
     }

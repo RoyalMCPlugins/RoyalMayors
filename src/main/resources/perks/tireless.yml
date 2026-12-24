@@ -3,6 +3,8 @@ icon: COOKED_BEEF
 description:
   - "&7Lose hunger 30% slower."
 requires-plugins: []
+# RoyalHunger stops hunger, so this perk would do nothing there
+conflicts-plugins: [RoyalHunger]
 minister: true
 effects:
   - id: hunger_multiplier
