@@ -20,8 +20,6 @@ repositories {
     exclusiveContent {
         forRepositories(
             maven("https://raw.githubusercontent.com/RoyalMCPlugins/royal-common/maven"),
-            // dev builds of royal-common, only on this plugin's dev branch; never merged to main or released
-            maven("https://raw.githubusercontent.com/RoyalMCPlugins/royal-common/maven-dev"),
         )
         filter { includeGroup("com.github.joogiebear") }
     }
@@ -32,7 +30,7 @@ dependencies {
     compileOnly("com.willfp:eco:$ecoVersion")
 
     // Shared storage helpers (transactions, leases, server id). Shaded and relocated below.
-    implementation("com.github.joogiebear:royal-common:2026.52.0-dev.2")
+    implementation("com.github.joogiebear:royal-common:2026.52.0")
 
     compileOnly("org.jetbrains:annotations:26.0.2")
     compileOnly("org.jetbrains.kotlin:kotlin-stdlib:2.3.0")
