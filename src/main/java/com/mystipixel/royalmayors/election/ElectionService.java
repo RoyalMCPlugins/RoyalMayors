@@ -52,6 +52,9 @@ public final class ElectionService {
     private final Supplier<Content> content;
     private final Predicate<String> pluginPresent;
     private final Random random = new SecureRandom();
+    /** When the console was last told an election could not open for want of candidates (database thread). */
+    private volatile long shortWarnedAt;
+    private static final long SHORT_WARN_EVERY = Duration.ofHours(1).toMillis();
 
     public ElectionService(Store store, DbExecutor db, String serverId, Logger logger, Supplier<Settings> settings,
                            Supplier<Content> content, Predicate<String> pluginPresent) throws SQLException {
@@ -97,9 +100,9 @@ public final class ElectionService {
             boolean paused = "1".equals(store.state(tx, "paused"));
             long next = 0;
             if (latest != null && !latest.open()) {
-                Instant close = settings.get().calendar.upcomingClose(Instant.ofEpochMilli(latest.closesAt()),
-                        Instant.ofEpochMilli(now));
-                next = Math.max(now, settings.get().calendar.openFor(close).toEpochMilli());
+                Instant[] window = nextWindow(latest, term, staffSkipped(tx, latest), Instant.ofEpochMilli(now),
+                        settings.get());
+                next = window == null ? 0 : Math.max(now, window[0].toEpochMilli());
             }
             boolean cutoff = latest != null && store.termStartedBefore(tx, latest.opensAt());
             return new Snapshot(latest, candidates, counts, term, paused, now, System.currentTimeMillis(), next,
@@ -134,6 +137,7 @@ public final class ElectionService {
                     new Random(row.seed()));
             if (result.outcome() == Tally.Outcome.LOW_TURNOUT_EXTEND) {
                 store.finishElection(tx, electionId, ElectionRow.EXTENDED, null, null, result.totalBallots());
+                store.purgeBallots(tx, electionId, s.keepBallots);
                 store.audit(tx, now, "server", "tally", "election " + row.number() + ": " + result.totalBallots()
                         + " ballots, under the minimum; the sitting term carries on");
                 return "extended";
@@ -171,25 +175,12 @@ public final class ElectionService {
             }
             TermRow term = store.currentTerm(tx);
             Instant nowI = Instant.ofEpochMilli(now);
-            Instant close;
-            Instant open;
-            if (latest == null) {
-                if (term == null && !s.firstTermByElection) {
-                    return null;
-                }
-                close = s.calendar.firstClose(nowI);
-                open = term == null ? nowI : s.calendar.openFor(close);
-            } else {
-                if (term == null) {
-                    // nobody holds office yet (the first election was short of ballots or skipped): open again
-                    // straight away, timed like the very first election
-                    close = s.calendar.firstClose(nowI);
-                    open = nowI;
-                } else {
-                    close = s.calendar.upcomingClose(Instant.ofEpochMilli(latest.closesAt()), nowI);
-                    open = s.calendar.openFor(close);
-                }
+            Instant[] window = nextWindow(latest, term, staffSkipped(tx, latest), nowI, s);
+            if (window == null) {
+                return null;
             }
+            Instant open = window[0];
+            Instant close = window[1];
             if (nowI.isBefore(open)) {
                 return null;
             }
@@ -198,8 +189,51 @@ public final class ElectionService {
         });
     }
 
-    private void createElection(com.mystipixel.royalcommon.storage.Tx tx, long now, long opensAt, long closesAt,
-                                TermRow term, String actor) throws SQLException {
+    /**
+     * When the next election (one with no row yet) opens and closes, as {open, close}; null when none is due
+     * because the first term is appointed by staff. {@code staffSkipped} is whether staff cancelled {@code latest}.
+     */
+    static Instant[] nextWindow(ElectionRow latest, TermRow term, boolean staffSkipped, Instant now, Settings s) {
+        Calendar cal = s.calendar;
+        if (latest == null) {
+            if (term == null && !s.firstTermByElection) {
+                return null;
+            }
+            Instant close = cal.firstClose(now);
+            return new Instant[]{term == null ? now : cal.openFor(close), close};
+        }
+        if (term == null && staffSkipped && ElectionRow.SKIPPED.equals(latest.status())) {
+            // staff cancelled it: wait for the next slot on the calendar after the one it would have used, rather
+            // than open again at once. If most of that slot has already gone, open now like a first election.
+            Instant close = cal.slotOpeningAfter(Instant.ofEpochMilli(latest.closesAt()));
+            Instant open = cal.openFor(close);
+            if (!open.isBefore(now) || Duration.between(now, close).compareTo(Duration.between(open, close).dividedBy(2)) >= 0) {
+                return new Instant[]{open, close};
+            }
+        }
+        if (term == null) {
+            // nobody holds office yet (the first election was short of ballots): open again straight away, timed
+            // like the very first election
+            return new Instant[]{now, cal.firstClose(now)};
+        }
+        Instant close = cal.upcomingClose(Instant.ofEpochMilli(latest.closesAt()), now);
+        Instant open = cal.openFor(close);
+        // the server was down for most of this window: a few minutes of voting should not decide a whole term,
+        // so the sitting term runs on to the next one
+        if (open.isBefore(now) && Duration.between(now, close).compareTo(Duration.between(open, close).dividedBy(2)) < 0) {
+            close = cal.upcomingClose(close, now);
+            open = cal.openFor(close);
+        }
+        return new Instant[]{open, close};
+    }
+
+    private boolean staffSkipped(com.mystipixel.royalcommon.storage.Tx tx, ElectionRow latest) throws SQLException {
+        return latest != null && Long.toString(latest.id()).equals(store.state(tx, "staff-skipped"));
+    }
+
+    /** Opens an election, or returns false and stores nothing when too few candidates can run. */
+    private boolean createElection(com.mystipixel.royalcommon.storage.Tx tx, long now, long opensAt, long closesAt,
+                                   TermRow term, String actor) throws SQLException {
         Settings s = settings.get();
         Content c = content.get();
         int number = store.electionCount(tx) + 1;
@@ -215,12 +249,14 @@ public final class ElectionService {
         BallotDraw.Result draw = BallotDraw.draw(c.candidates(), c.perks(), pluginPresent, store.states(tx),
                 inOffice, number, rotation, s.draw, new Random(seed));
         if (!draw.enough()) {
-            store.insertElection(tx, number, opensAt, closesAt, ElectionRow.SKIPPED, seed, now);
-            store.audit(tx, now, actor, "skip", "election " + number + ": fewer than " + s.draw.minCandidates()
-                    + " candidates can run; the sitting term carries on");
-            logger.warning("Election " + number + " did not open: fewer than " + s.draw.minCandidates()
-                    + " candidates are available. Add candidates or lower ballot.min-candidates.");
-            return;
+            // nothing is stored, so the calendar tries again on later ticks without filling the database
+            if (!"server".equals(actor) || now - shortWarnedAt >= SHORT_WARN_EVERY) {
+                shortWarnedAt = now;
+                logger.warning("Election " + number + " cannot open: fewer than " + s.draw.minCandidates()
+                        + " candidates are available. Add candidates or lower ballot.min-candidates."
+                        + (term == null ? "" : " The sitting term carries on."));
+            }
+            return false;
         }
         long id = store.insertElection(tx, number, opensAt, closesAt, ElectionRow.OPEN, seed, now);
         store.insertCandidates(tx, id, draw.candidates());
@@ -232,6 +268,8 @@ public final class ElectionService {
             names.add(d.candidateId());
         }
         store.audit(tx, now, actor, "open", "election " + number + ": " + String.join(", ", names));
+        shortWarnedAt = 0;
+        return true;
     }
 
     // ---------------------------------------------------------------- ballots
@@ -352,9 +390,8 @@ public final class ElectionService {
             }
             long now = store.now(tx);
             Duration voting = length != null ? length : settings.get().calendar.electionLength();
-            createElection(tx, now, now, now + voting.toMillis(), store.currentTerm(tx), actor);
-            ElectionRow created = store.latestElection(tx);
-            return created != null && created.open() ? "ok" : "not-enough";
+            return createElection(tx, now, now, now + voting.toMillis(), store.currentTerm(tx), actor)
+                    ? "ok" : "not-enough";
         }));
     }
 
@@ -367,8 +404,10 @@ public final class ElectionService {
             }
             long now = store.now(tx);
             store.finishElection(tx, latest.id(), ElectionRow.SKIPPED, null, null, 0);
+            store.setState(tx, "staff-skipped", Long.toString(latest.id()));
+            store.purgeBallots(tx, latest.id(), settings.get().keepBallots);
             store.audit(tx, now, actor, "skip", "election " + latest.number());
-            return "ok";
+            return store.currentTerm(tx) == null ? "ok-no-mayor" : "ok";
         }));
     }
 
