@@ -57,6 +57,7 @@ admin-help: |-
   &e/mayoradmin audit [hash] &7- accounts sharing an address
   &e/mayoradmin log &7- recent admin and election actions
   &e/mayoradmin modifiers [player] &7- fee and rate modifiers in effect
+  &e/mayoradmin preview &7- who can stand in the next election, and why not
   &e/mayoradmin reload
 admin-error: "%prefix%&cThat failed: %error%"
 admin-bad-length: "%prefix%&c'%value%' is not a length like 30m, 2h or 3d."
