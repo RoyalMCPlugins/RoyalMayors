@@ -123,9 +123,11 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         // other plugins (EcoMinions) finish enabling after us; hook them a tick later
         server.scheduler.runTask(this, Runnable {
             MinionHook.init(logger)
+            refreshInstalled()
             PerkLayer.compile(this, content)
             controller.start()
         })
+        server.scheduler.runTaskTimer(this, Runnable { refreshInstalled() }, 100L, 100L)
         logger.info("RoyalMayors enabled with ${content.candidates().size} candidates and ${content.perks().size} perks.")
     }
 
@@ -147,6 +149,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
     }
 
     private fun loadFiles() {
+        refreshInstalled()
         val file = File(dataFolder, "config.yml")
         val yaml = YamlConfiguration()
         try {
@@ -168,25 +171,33 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         loadKey()
     }
 
-    /**
-     * Whether a plugin, or an eco extension such as RoyalGarden (which lives inside RoyalSkyblock and has no
-     * plugin.yml), is installed. Extensions only show up once their host plugin has enabled.
-     */
-    fun isInstalled(name: String): Boolean {
-        if (server.pluginManager.getPlugin(name) != null) {
-            return true
-        }
-        return try {
-            server.pluginManager.plugins.any { host ->
-                host is com.willfp.eco.core.EcoPlugin && host.isEnabled && host.isSupportingExtensions
-                        && host.extensionLoader.loadedExtensions.any { it.name.equals(name, ignoreCase = true) }
+    // Names of installed plugins and loaded eco extensions, lower case. Built on the main thread (extensions can
+    // be reloaded there) and read from the database thread when a ballot is drawn.
+    @Volatile
+    private var installed: Set<String> = emptySet()
+
+    /** Main thread: lists installed plugins and eco extensions such as RoyalGarden, which has no plugin.yml. */
+    fun refreshInstalled() {
+        val names = HashSet<String>()
+        for (plugin in server.pluginManager.plugins) {
+            names += plugin.name.lowercase()
+            try {
+                if (plugin is com.willfp.eco.core.EcoPlugin && plugin.isEnabled && plugin.isSupportingExtensions) {
+                    plugin.extensionLoader.loadedExtensions.forEach { names += it.name.lowercase() }
+                }
+            } catch (e: Exception) {
+                // keep what we have for this plugin; the next refresh tries again
+            } catch (e: LinkageError) {
             }
-        } catch (e: Exception) {
-            false
-        } catch (e: LinkageError) {
-            false
         }
+        installed = names
     }
+
+    /**
+     * Whether a plugin or an eco extension is installed. Extensions only show up once their host plugin has
+     * enabled, which for RoyalSkyblock is after RoyalMayors.
+     */
+    fun isInstalled(name: String): Boolean = name.lowercase() in installed
 
     private fun loadKey() {
         val name = settings().keyFile

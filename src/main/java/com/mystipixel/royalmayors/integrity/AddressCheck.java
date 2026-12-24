@@ -32,6 +32,8 @@ public final class AddressCheck {
     private final Map<java.util.UUID, Seen> seen = new HashMap<>();
     private record Seen(String address, long at) {
     }
+    private static final long WARM_UP_MS = 60L * 60 * 1000;
+    private long firstSurvey = -1;
     private boolean warnedPrivate;
 
     /** The hash to store with a ballot, and whether the per-address cap is enforced for it. */
@@ -53,13 +55,19 @@ public final class AddressCheck {
     }
 
     void survey(Settings settings, java.util.Collection<? extends Player> online, long now) {
+        if (firstSurvey < 0) {
+            firstSurvey = now;
+        }
         for (Player player : online) {
             InetAddress address = address(player);
             seen.put(player.getUniqueId(), new Seen(address == null ? null
                     : Arrays.toString(IpHasher.normalise(address)), now));
         }
         seen.values().removeIf(s -> now - s.at() > WINDOW_MS);
-        boolean shared = shared(settings.sharedAddressThreshold);
+        // just after a start the record is short, so a handful of alts could look like most of the server: until
+        // it has run an hour, sharing also needs twice the threshold seen
+        boolean warm = now - firstSurvey >= WARM_UP_MS;
+        boolean shared = shared(settings.sharedAddressThreshold) && (warm || seen.size() >= 2 * settings.sharedAddressThreshold);
         if (shared != crowded && settings.ipCheck == Settings.IpCheck.AUTO) {
             String line = shared
                     ? "Most players seen in the last day share one address, so the per-address ballot cap is off until "

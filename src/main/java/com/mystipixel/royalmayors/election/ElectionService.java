@@ -288,11 +288,12 @@ public final class ElectionService {
             store.lockElection(tx, electionId);
             ElectionRow row = store.election(tx, electionId);
             long now = store.now(tx);
+            // paused first: past the old close time an election that is paused is still not closed
+            if (row != null && row.open() && "1".equals(store.state(tx, "paused"))) {
+                return CastResult.PAUSED;
+            }
             if (row == null || !row.open() || now < row.opensAt() || now >= row.closesAt()) {
                 return CastResult.CLOSED;
-            }
-            if ("1".equals(store.state(tx, "paused"))) {
-                return CastResult.PAUSED;
             }
             boolean known = false;
             for (DrawnCandidate d : store.candidates(tx, electionId)) {

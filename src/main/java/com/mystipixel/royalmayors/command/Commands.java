@@ -122,6 +122,7 @@ public final class Commands implements TabExecutor {
                     lang().send(sender, "admin-reroll-" + result);
                 } else {
                     lang().send(sender, "admin-reroll-ok", "voided", result);
+                    controller().forgetBallots();
                     if (!result.equals("0")) {
                         for (Player p : Bukkit.getOnlinePlayers()) {
                             lang().send(p, "announce-reroll");

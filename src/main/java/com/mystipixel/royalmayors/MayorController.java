@@ -164,30 +164,6 @@ public final class MayorController implements Listener {
             }
         }
 
-        ElectionRow election = next.election();
-        ElectionRow before = prev.election();
-        if (!firstApply && election != null) {
-            boolean newlyOpen = election.open() && (before == null || before.id() != election.id() || !before.open());
-            if (newlyOpen) {
-                List<String> ids = new ArrayList<>();
-                for (DrawnCandidate c : next.candidates()) {
-                    ids.add(c.candidateId());
-                }
-                Bukkit.getPluginManager().callEvent(new ElectionOpenEvent(election.number(), ids, election.closesAt()));
-                myBallots.clear();
-                barred.clear();
-                if (settings().announceOpen) {
-                    broadcast("announce-open", "number", Integer.toString(election.number()),
-                            "time", Durations.format(Duration.ofMillis(election.closesAt() - next.now())));
-                }
-            }
-            // the same election with a new candidate list: a reroll, so cached choices are stale
-            if (before != null && before.id() == election.id() && election.open()
-                    && !candidateIds(prev).equals(candidateIds(next))) {
-                myBallots.clear();
-            }
-        }
-
         // results come from the newest ended election, so one counted in the same step as the next one opens
         // is still announced; at startup the last one is only remembered, never announced again
         ElectionRow closed = next.lastClosed();
@@ -210,6 +186,30 @@ public final class MayorController implements Listener {
                                 "number", Integer.toString(closed.number()));
                     }
                 }
+            }
+        }
+
+        ElectionRow election = next.election();
+        ElectionRow before = prev.election();
+        if (!firstApply && election != null) {
+            boolean newlyOpen = election.open() && (before == null || before.id() != election.id() || !before.open());
+            if (newlyOpen) {
+                List<String> ids = new ArrayList<>();
+                for (DrawnCandidate c : next.candidates()) {
+                    ids.add(c.candidateId());
+                }
+                Bukkit.getPluginManager().callEvent(new ElectionOpenEvent(election.number(), ids, election.closesAt()));
+                myBallots.clear();
+                barred.clear();
+                if (settings().announceOpen) {
+                    broadcast("announce-open", "number", Integer.toString(election.number()),
+                            "time", Durations.format(Duration.ofMillis(election.closesAt() - next.now())));
+                }
+            }
+            // the same election with a new candidate list: a reroll, so cached choices are stale
+            if (before != null && before.id() == election.id() && election.open()
+                    && !candidateIds(prev).equals(candidateIds(next))) {
+                myBallots.clear();
             }
         }
 
@@ -308,6 +308,11 @@ public final class MayorController implements Listener {
         return raw;
     }
 
+    /** Forgets every cached choice (after a reroll on this server), so menus read them again. */
+    public void forgetBallots() {
+        myBallots.clear();
+    }
+
     /** Whether staff voided this player's ballot in the open election, as far as this server knows. */
     public boolean barred(UUID player) {
         return barred.contains(player);
@@ -375,7 +380,9 @@ public final class MayorController implements Listener {
         // a cached choice can be stale after a reroll or a staff void, so the database decides "same"
         String before = myBallots.get(id);
         BallotCastEvent event = new BallotCastEvent(player, candidateId, before);
-        Bukkit.getPluginManager().callEvent(event);
+        if (!candidateId.equals(before)) {
+            Bukkit.getPluginManager().callEvent(event);
+        }
         if (event.isCancelled()) {
             casting.remove(id);
             done.accept(CastResult.CLOSED);

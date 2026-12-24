@@ -105,11 +105,27 @@ class IntegrityTest {
         AddressCheck check = new AddressCheck(java.util.logging.Logger.getLogger("test"));
         var settings = settings();
         java.util.List<org.bukkit.entity.Player> all = new java.util.ArrayList<>();
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < 20; i++) {
             all.add(player("203.0.113.9"));
         }
         all.add(player("192.0.2.1"));
         check.survey(settings, all, 1_000L);
+        assertTrue(check.crowded());
+    }
+
+    @Test
+    void aFewAltsJustAfterAStartDoNotSwitchTheCapOff() throws Exception {
+        AddressCheck check = new AddressCheck(java.util.logging.Logger.getLogger("test"));
+        var settings = settings();
+        java.util.List<org.bukkit.entity.Player> night = new java.util.ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            night.add(player("203.0.113.9"));
+        }
+        night.add(player("192.0.2.1"));
+        check.survey(settings, night, 1_000L);
+        assertFalse(check.crowded());
+        // an hour later the same group still dominates the whole day's record, so it counts as shared
+        check.survey(settings, night, 1_000L + 3_600_000L);
         assertTrue(check.crowded());
     }
 }
