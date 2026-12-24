@@ -76,6 +76,8 @@ announcements:
     - 1h
     - 10m
   remind-on-join: true
+  # A boss bar with the time left to vote, shown this long before the close. 0 turns it off.
+  boss-bar: 1h
   # Players who were away when an election was counted see the result once on their next join, for this long
   # after the close. 0 turns it off. Needs election-closes: true.
   result-on-join: 7d

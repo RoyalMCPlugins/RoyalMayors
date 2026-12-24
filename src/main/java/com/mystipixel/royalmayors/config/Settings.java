@@ -48,6 +48,8 @@ public final class Settings {
     public final boolean announceClose;
     public final List<Duration> reminders;
     public final boolean joinReminder;
+    /** How long before the close the time-left boss bar shows; zero turns it off. */
+    public final Duration bossBar;
     /** Console commands run once per player per election when their first ballot is accepted. */
     public final List<String> ballotRewards;
     /** How long after a close a player who missed the result is told on join; zero turns it off. */
@@ -130,6 +132,7 @@ public final class Settings {
         rem.sort(java.util.Comparator.reverseOrder());
         this.reminders = rem;
         this.joinReminder = an.getBoolean("remind-on-join", true);
+        this.bossBar = Durations.parseOrZero(an.getString("boss-bar"), Duration.ofHours(1));
         this.resultOnJoin = Durations.parseOrZero(an.getString("result-on-join"), Duration.ofDays(7));
         this.menuOpenCommands = c == null ? List.of() : c.getStringList("menu.extra-commands");
     }

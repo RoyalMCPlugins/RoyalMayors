@@ -29,6 +29,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.scheduler.BukkitTask;
@@ -119,6 +122,7 @@ public final class MayorController implements Listener {
     }
 
     public void stop() {
+        hideBossBar();
         if (task != null) {
             task.cancel();
             task = null;
@@ -231,6 +235,8 @@ public final class MayorController implements Listener {
             announceMayor.run();
         }
 
+        updateBossBar(next);
+
         // reminders before the close, each once per election; one line even when several are due at once,
         // and none that is as long as the election itself (the opening announcement already says it)
         if (next.electionOpen() && !next.paused()) {
@@ -242,6 +248,39 @@ public final class MayorController implements Listener {
             }
         }
         firstApply = false;
+    }
+
+    // a bar with the time left to vote, for the last part of an open election
+    private BossBar bar;
+
+    private void updateBossBar(Snapshot snap) {
+        Duration window = settings().bossBar;
+        ElectionRow e = snap.election();
+        long left = e == null ? 0 : e.closesAt() - snap.now();
+        if (window.isZero() || !snap.electionOpen() || snap.paused() || left <= 0 || left > window.toMillis()) {
+            hideBossBar();
+            return;
+        }
+        String title = lang().format(null, "boss-bar", "time", Durations.format(Duration.ofMillis(left)),
+                "number", Integer.toString(e.number()));
+        if (bar == null) {
+            bar = Bukkit.createBossBar(title, BarColor.YELLOW, BarStyle.SEGMENTED_6);
+        }
+        bar.setTitle(title);
+        bar.setProgress(Math.max(0.0, Math.min(1.0, left / (double) window.toMillis())));
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (!bar.getPlayers().contains(player)) {
+                bar.addPlayer(player);
+            }
+        }
+        bar.setVisible(true);
+    }
+
+    private void hideBossBar() {
+        if (bar != null) {
+            bar.removeAll();
+            bar.setVisible(false);
+        }
     }
 
     private void broadcast(String key, String... pairs) {
