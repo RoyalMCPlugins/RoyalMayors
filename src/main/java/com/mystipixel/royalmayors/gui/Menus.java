@@ -298,7 +298,8 @@ public final class Menus implements Listener {
                         for (Map.Entry<String, Integer> r : results.entrySet()) {
                             lore.add(lang().format(player, r.getKey().equals(term.mayor())
                                             ? "menu.history.result-winner" : "menu.history.result",
-                                    "candidate", controller().name(r.getKey()),
+                                    // the line's colour marks the winner, so the name's own colour is left out
+                                    "candidate", Messages.plain(controller().name(r.getKey())),
                                     "share", controller().share(total, r.getValue())));
                         }
                     }
