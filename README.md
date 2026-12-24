@@ -135,9 +135,13 @@ them by default.
 
 ## Placeholders
 
-`%royalmayors_<id>%`: `mayor`, `mayor_id`, `minister`, `minister_id`, `phase`, `time_left`,
-`election_number`, `ballots`, `voted`, `choice`, `perk_count`, `perk_<1-8>`, `candidate_<n>`,
-`candidate_<n>_id`, `candidate_<n>_percent`.
+`%royalmayors_<id>%`: `mayor`, `mayor_id`, `mayor_skin`, `minister`, `minister_id`, `minister_skin`, `phase`,
+`time_left`, `election_number`, `ballots`, `voted`, `choice`, `perk_count`, `perk_<1-8>`,
+`perk_<1-8>_description`, `candidate_<n>`, `candidate_<n>_id`, `candidate_<n>_percent`, `candidate_<n>_perks`,
+`candidate_<n>_skin`, and for the last counted election `last_number`, `last_winner`, `last_winner_id`,
+`last_minister`, `last_ballots`.
+
+`*_skin` is the candidate's `skin:` value (a player name or texture), for NPC and hologram plugins that take one.
 
 ## Events
 
