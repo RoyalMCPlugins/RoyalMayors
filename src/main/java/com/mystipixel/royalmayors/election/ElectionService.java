@@ -53,7 +53,7 @@ public final class ElectionService {
     private final Predicate<String> pluginPresent;
     private final Random random = new SecureRandom();
     /** When the console was last told an election could not open for want of candidates (database thread). */
-    private long shortWarnedAt;
+    private volatile long shortWarnedAt;
     private static final long SHORT_WARN_EVERY = Duration.ofHours(1).toMillis();
 
     public ElectionService(Store store, DbExecutor db, String serverId, Logger logger, Supplier<Settings> settings,
@@ -100,7 +100,8 @@ public final class ElectionService {
             boolean paused = "1".equals(store.state(tx, "paused"));
             long next = 0;
             if (latest != null && !latest.open()) {
-                Instant[] window = nextWindow(latest, term, Instant.ofEpochMilli(now), settings.get());
+                Instant[] window = nextWindow(latest, term, staffSkipped(tx, latest), Instant.ofEpochMilli(now),
+                        settings.get());
                 next = window == null ? 0 : Math.max(now, window[0].toEpochMilli());
             }
             return new Snapshot(latest, candidates, counts, term, paused, now, System.currentTimeMillis(), next);
@@ -172,7 +173,7 @@ public final class ElectionService {
             }
             TermRow term = store.currentTerm(tx);
             Instant nowI = Instant.ofEpochMilli(now);
-            Instant[] window = nextWindow(latest, term, nowI, s);
+            Instant[] window = nextWindow(latest, term, staffSkipped(tx, latest), nowI, s);
             if (window == null) {
                 return null;
             }
@@ -188,9 +189,9 @@ public final class ElectionService {
 
     /**
      * When the next election (one with no row yet) opens and closes, as {open, close}; null when none is due
-     * because the first term is appointed by staff.
+     * because the first term is appointed by staff. {@code staffSkipped} is whether staff cancelled {@code latest}.
      */
-    static Instant[] nextWindow(ElectionRow latest, TermRow term, Instant now, Settings s) {
+    static Instant[] nextWindow(ElectionRow latest, TermRow term, boolean staffSkipped, Instant now, Settings s) {
         Calendar cal = s.calendar;
         if (latest == null) {
             if (term == null && !s.firstTermByElection) {
@@ -199,11 +200,14 @@ public final class ElectionService {
             Instant close = cal.firstClose(now);
             return new Instant[]{term == null ? now : cal.openFor(close), close};
         }
-        if (term == null && ElectionRow.SKIPPED.equals(latest.status())) {
+        if (term == null && staffSkipped && ElectionRow.SKIPPED.equals(latest.status())) {
             // staff cancelled it: wait for the next slot on the calendar after the one it would have used, rather
-            // than open again at once
+            // than open again at once. If most of that slot has already gone, open now like a first election.
             Instant close = cal.slotOpeningAfter(Instant.ofEpochMilli(latest.closesAt()));
-            return new Instant[]{cal.openFor(close), close};
+            Instant open = cal.openFor(close);
+            if (!open.isBefore(now) || Duration.between(now, close).compareTo(Duration.between(open, close).dividedBy(2)) >= 0) {
+                return new Instant[]{open, close};
+            }
         }
         if (term == null) {
             // nobody holds office yet (the first election was short of ballots): open again straight away, timed
@@ -219,6 +223,10 @@ public final class ElectionService {
             open = cal.openFor(close);
         }
         return new Instant[]{open, close};
+    }
+
+    private boolean staffSkipped(com.mystipixel.royalcommon.storage.Tx tx, ElectionRow latest) throws SQLException {
+        return latest != null && Long.toString(latest.id()).equals(store.state(tx, "staff-skipped"));
     }
 
     /** Opens an election, or returns false and stores nothing when too few candidates can run. */
@@ -391,6 +399,7 @@ public final class ElectionService {
             }
             long now = store.now(tx);
             store.finishElection(tx, latest.id(), ElectionRow.SKIPPED, null, null, 0);
+            store.setState(tx, "staff-skipped", Long.toString(latest.id()));
             store.purgeBallots(tx, latest.id(), settings.get().keepBallots);
             store.audit(tx, now, actor, "skip", "election " + latest.number());
             return store.currentTerm(tx) == null ? "ok-no-mayor" : "ok";

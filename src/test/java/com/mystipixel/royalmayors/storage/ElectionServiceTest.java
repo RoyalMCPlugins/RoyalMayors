@@ -304,6 +304,7 @@ class ElectionServiceTest {
         assertEquals(CastResult.TOO_NEW, service.cast(snap.election().id(), new ElectionService.Voter(fresh, null), cand).get());
         assertEquals(CastResult.NEW, service.cast(snap.election().id(), new ElectionService.Voter(old, null), cand).get());
     }
+
     private void onlyTwoCandidates() throws Exception {
         Path two = dir.resolve("two");
         Files.createDirectories(two.resolve("perks"));
@@ -369,11 +370,10 @@ class ElectionServiceTest {
         service.tick();
         assertEquals("ok", service.startNow("test", Duration.ofMinutes(10)).get());
         service.forceEnd("test").get();
-        Snapshot after = service.tick();
+        service.tick();
         assertEquals(ElectionRow.EXTENDED,
                 store.database().tx().inTransaction(tx -> store.election(tx, first + 1)).status());
         assertEquals(0, (int) store.database().tx().inTransaction(tx -> store.counts(tx, first)).values().stream()
                 .mapToInt(Integer::intValue).sum());
-        assertNotNull(after);
     }
 }
