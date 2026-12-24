@@ -85,7 +85,8 @@ A file with an error keeps its last good version on reload.
 A perk can also change every day: under `daily:` give named entries, each with a `description` and `effects`.
 One entry is active each day (switching at midnight in `calendar.time-zone`, in a shuffled order with no entry
 two days running), on top of the perk's own `effects:`. The bundled Wild Card is an example. Daily entries are
-for the mayor; the perk's `conditions:` apply to every entry.
+for the mayor (or the minister, when the perk has no `minister-effects:`); the perk's `conditions:` apply to every
+entry. Adding, removing or renaming entries reshuffles the schedule from then on.
 
 ```yaml
 daily:
@@ -135,7 +136,8 @@ There is deliberately no shop sell-price perk: a sell bonus would open a Bazaar 
 
 Rewards for voting: `ballot.rewards` in config.yml is a list of console commands run once per player and
 election, when their first ballot is accepted (`%player%`, `%uuid%`). Changing the ballot or a redraw pays
-nothing more. `announcements.boss-bar` (default `1h`, `0` off) shows a bar with the time left near the close.
+nothing more. `announcements.boss-bar` (default `1h`, `0` off) shows a bar with the time left near the close; servers that
+upgrade get it too unless they set `boss-bar: 0`.
 The history menu shows every candidate's share for elections counted from this version on.
 
 ## Commands

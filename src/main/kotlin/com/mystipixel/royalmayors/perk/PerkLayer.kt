@@ -118,12 +118,12 @@ object PerkLayer {
                              mark: () -> Unit): List<Daily> {
         val days = section.getConfigurationSection("daily") ?: return emptyList()
         val out = mutableListOf<Daily>()
-        for (key in days.getKeys(false)) {
+        for ((index, key) in days.getKeys(false).withIndex()) {
             val day = days.getConfigurationSection(key) ?: continue
             val merged = org.bukkit.configuration.MemoryConfiguration()
             merged.set("effects", day.getMapList("effects"))
             merged.set("conditions", section.getMapList("conditions"))
-            val holder = compilePerkHolder(plugin, NamespacedKey(plugin, "perk_${id}_day_" + key.lowercase()
+            val holder = compilePerkHolder(plugin, NamespacedKey(plugin, "perk_${id}_day_${index}_" + key.lowercase()
                 .replace(Regex("[^a-z0-9_]"), "_")), merged, "effects", ViolationContext(plugin, "perk $id daily $key"),
                 incomplete = mark)
             out += Daily(holder, day)
@@ -183,6 +183,13 @@ object PerkLayer {
                 holder?.let { players += SimpleProvidedHolder(it) }
                 c.minion?.let { minions += SimpleProvidedHolder(it) }
                 collectServerModifiers(c.section, if (c.minister != null) "minister-effects" else "effects", server)
+                // a daily perk as minister without its own minister-effects runs its daily entries too
+                if (c.minister == null) {
+                    todayOf(c)?.let { d ->
+                        d.holder?.let { players += SimpleProvidedHolder(it) }
+                        collectServerModifiers(d.section, "effects", server)
+                    }
+                }
             }
         }
         playerHolders = players

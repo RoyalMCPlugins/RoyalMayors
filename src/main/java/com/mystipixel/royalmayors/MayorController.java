@@ -251,6 +251,8 @@ public final class MayorController implements Listener {
         firstApply = false;
     }
 
+    private static final java.util.regex.Pattern SAFE_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_.]{1,32}");
+
     // a bar with the time left to vote, for the last part of an open election
     private BossBar bar;
 
@@ -269,8 +271,9 @@ public final class MayorController implements Listener {
         }
         bar.setTitle(title);
         bar.setProgress(Math.max(0.0, Math.min(1.0, left / (double) window.toMillis())));
+        Set<Player> showing = new HashSet<>(bar.getPlayers());
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!bar.getPlayers().contains(player)) {
+            if (!showing.contains(player)) {
                 bar.addPlayer(player);
             }
         }
@@ -378,6 +381,9 @@ public final class MayorController implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();
+        if (bar != null) {
+            bar.removePlayer(event.getPlayer());
+        }
         myBallots.remove(id);
         barred.remove(id);
         lastClick.remove(id);
@@ -550,10 +556,17 @@ public final class MayorController implements Listener {
     private void reward(Player player, long electionId) {
         String name = player.getName();
         String uuid = player.getUniqueId().toString();
+        // the name goes into console commands: anything but a plain name could add arguments
+        if (!SAFE_NAME.matcher(name).matches()) {
+            plugin.getLogger().warning("Ballot reward skipped for " + uuid + ": the name '" + name
+                    + "' is not a plain player name.");
+            return;
+        }
         service.claimBallotReward(electionId, player.getUniqueId()).thenAccept(first -> {
             if (!first) {
                 return;
             }
+            plugin.getLogger().info("Ballot reward for " + name + " (election id " + electionId + ").");
             Bukkit.getScheduler().runTask(plugin, () -> {
                 for (String command : settings().ballotRewards) {
                     String line = command.replace("%player%", name).replace("%uuid%", uuid);

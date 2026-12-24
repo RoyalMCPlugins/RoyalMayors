@@ -351,7 +351,9 @@ public final class Menus implements Listener {
             for (String line : minister ? perk.ministerDescription() : perk.description()) {
                 out.add(StringUtils.format(lang().raw("menu.perk-line").replace("%line%", line), player));
             }
-            for (String line : PerkLayer.todayDescription(perkId)) {
+            // today's bonus only means something for a perk in office, not one on the ballot
+            for (String line : PerkLayer.activePerkIds().contains(perkId)
+                    ? PerkLayer.todayDescription(perkId) : List.<String>of()) {
                 out.add(StringUtils.format(lang().raw("menu.perk-line").replace("%line%", line), player));
             }
         }
