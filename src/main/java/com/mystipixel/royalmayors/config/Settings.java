@@ -48,6 +48,8 @@ public final class Settings {
     public final boolean announceClose;
     public final List<Duration> reminders;
     public final boolean joinReminder;
+    /** How long after a close a player who missed the result is told on join; zero turns it off. */
+    public final Duration resultOnJoin;
 
     public final List<String> menuOpenCommands;
 
@@ -125,6 +127,7 @@ public final class Settings {
         rem.sort(java.util.Comparator.reverseOrder());
         this.reminders = rem;
         this.joinReminder = an.getBoolean("remind-on-join", true);
+        this.resultOnJoin = Durations.parseOrZero(an.getString("result-on-join"), Duration.ofDays(7));
         this.menuOpenCommands = c == null ? List.of() : c.getStringList("menu.extra-commands");
     }
 

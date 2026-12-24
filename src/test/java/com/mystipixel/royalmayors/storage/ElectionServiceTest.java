@@ -25,6 +25,7 @@ import java.util.logging.Logger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ElectionServiceTest {
@@ -450,5 +451,14 @@ class ElectionServiceTest {
         service.cast(snap.election().id(), new ElectionService.Voter(a, null), snap.candidates().get(0).candidateId()).get();
         service.voidBallot("test", a).get();
         assertEquals(ElectionService.BARRED, service.ballotRaw(snap.election().id(), a).get());
+    }
+
+    @Test
+    void aResultIsClaimedOncePerElection() throws Exception {
+        UUID a = UUID.randomUUID();
+        assertTrue(service.claimResult(a, 5).get());
+        assertFalse(service.claimResult(a, 5).get());
+        assertFalse(service.claimResult(a, 4).get(), "an older election never shows again");
+        assertTrue(service.claimResult(a, 6).get());
     }
 }
