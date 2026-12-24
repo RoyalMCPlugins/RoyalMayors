@@ -17,15 +17,23 @@ import java.util.logging.Logger;
  * <p>In {@code auto} mode the cap turns itself off when addresses cannot tell players apart: a private or
  * loopback address (a proxy without forwarding), or most online players sharing one address (Geyser, a
  * shared gateway). A handful of accounts on one home address does not count as shared: that is the case
- * the cap exists for. The hash is stored even while the cap is off, so the audit still shows clusters.
+ * the cap exists for. Sharing is judged from the players seen over the last day, not only who is online, so a
+ * group of alts online at a quiet hour cannot switch the cap off. The hash is stored even while the cap is off, so the audit still shows clusters.
  * Playtime, account age and EconGuard still apply.
  */
 public final class AddressCheck {
 
     private final Logger logger;
     private IpHasher hasher;
+    private static final long WINDOW_MS = 24L * 60 * 60 * 1000;
+
     private volatile boolean crowded;
-    private boolean warnedCrowded;
+    /** Everyone seen in the last day: the address they were last seen on, and when. Main thread. */
+    private final Map<java.util.UUID, Seen> seen = new HashMap<>();
+    private record Seen(String address, long at) {
+    }
+    private static final long WARM_UP_MS = 60L * 60 * 1000;
+    private long firstSurvey = -1;
     private boolean warnedPrivate;
 
     /** The hash to store with a ballot, and whether the per-address cap is enforced for it. */
@@ -43,26 +51,54 @@ public final class AddressCheck {
 
     /** Main thread, every few seconds: notice when too many online players share one address. */
     public void survey(Settings settings) {
+        survey(settings, Bukkit.getOnlinePlayers(), System.currentTimeMillis());
+    }
+
+    void survey(Settings settings, java.util.Collection<? extends Player> online, long now) {
+        if (firstSurvey < 0) {
+            firstSurvey = now;
+        }
+        for (Player player : online) {
+            InetAddress address = address(player);
+            seen.put(player.getUniqueId(), new Seen(address == null ? null
+                    : Arrays.toString(IpHasher.normalise(address)), now));
+        }
+        seen.values().removeIf(s -> now - s.at() > WINDOW_MS);
+        // just after a start the record is short, so a handful of alts could look like most of the server: until
+        // it has run an hour, sharing also needs twice the threshold seen
+        boolean warm = now - firstSurvey >= WARM_UP_MS;
+        boolean shared = shared(settings.sharedAddressThreshold) && (warm || seen.size() >= 2 * settings.sharedAddressThreshold);
+        if (shared != crowded && settings.ipCheck == Settings.IpCheck.AUTO) {
+            String line = shared
+                    ? "Most players seen in the last day share one address, so the per-address ballot cap is off until "
+                    + "that changes (behind a proxy, turn on IP forwarding). Set address-check.mode to on or off to "
+                    + "decide yourself."
+                    : "Players no longer share one address; the per-address ballot cap is on again.";
+            logger.warning(line);
+            for (Player player : online) {
+                if (player.hasPermission("royalmayors.admin.audit")) {
+                    player.sendMessage("[RoyalMayors] " + line);
+                }
+            }
+        }
+        crowded = shared;
+    }
+
+    // shared only when one address holds the threshold and 80 % or more of everyone seen in the window
+    private boolean shared(int threshold) {
         Map<String, Integer> groups = new HashMap<>();
         int biggest = 0;
-        int online = 0;
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            online++;
-            InetAddress address = address(player);
-            if (address == null) {
-                continue;
+        for (Seen s : seen.values()) {
+            if (s.address() != null) {
+                biggest = Math.max(biggest, groups.merge(s.address(), 1, Integer::sum));
             }
-            String key = Arrays.toString(IpHasher.normalise(address));
-            biggest = Math.max(biggest, groups.merge(key, 1, Integer::sum));
         }
-        // shared only when that one address is also most of the server (80 % or more)
-        boolean now = biggest >= settings.sharedAddressThreshold && biggest * 5 >= online * 4;
-        if (now && !warnedCrowded && settings.ipCheck == Settings.IpCheck.AUTO) {
-            warnedCrowded = true;
-            logger.warning(biggest + " online players share one address. The per-address ballot cap is off until that "
-                    + "changes (behind a proxy, turn on IP forwarding). Set address-check.mode to on or off to decide yourself.");
-        }
-        crowded = now;
+        return biggest >= threshold && biggest * 5 >= seen.size() * 4;
+    }
+
+    /** Whether the cap is currently off because addresses are shared. */
+    public boolean crowded() {
+        return crowded;
     }
 
     /** Main thread: the hash to store with this player's ballot, and whether the cap applies to it. */

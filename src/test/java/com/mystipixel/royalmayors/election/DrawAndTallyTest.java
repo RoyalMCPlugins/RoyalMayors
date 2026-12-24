@@ -27,13 +27,13 @@ class DrawAndTallyTest {
         for (int c = 0; c < 9; c++) {
             List<String> pool = List.of("p" + c + "a", "p" + c + "b", "p" + c + "c", "p" + c + "d");
             for (String p : pool) {
-                perks.put(p, new Perk(p, p, List.of(), List.of(), !p.endsWith("d"), List.of(), new MemoryConfiguration()));
+                perks.put(p, new Perk(p, p, List.of(), List.of(), List.of(), List.of(), !p.endsWith("d"), List.of(), new MemoryConfiguration()));
             }
             candidates.put("c" + c, new Candidate("c" + c, "C" + c, "", Candidate.Type.REGULAR, List.of(), pool, 1,
                     false, List.of(), 10));
         }
-        perks.put("j1", new Perk("j1", "j1", List.of(), List.of(), false, List.of(), new MemoryConfiguration()));
-        perks.put("j2", new Perk("j2", "j2", List.of(), List.of("MissingPlugin"), false, List.of(), new MemoryConfiguration()));
+        perks.put("j1", new Perk("j1", "j1", List.of(), List.of(), List.of(), List.of(), false, List.of(), new MemoryConfiguration()));
+        perks.put("j2", new Perk("j2", "j2", List.of(), List.of("MissingPlugin"), List.of(), List.of(), false, List.of(), new MemoryConfiguration()));
         candidates.put("jester", new Candidate("jester", "J", "", Candidate.Type.SPECIAL, List.of(), List.of("j1", "j2"),
                 1, true, List.of(), 10));
     }
@@ -131,5 +131,17 @@ class DrawAndTallyTest {
                 new DrawnCandidate("a", List.of("x"), "mx", 0, false),
                 new DrawnCandidate("b", List.of("y"), "my", 1, false));
         assertNull(Tally.count(ballot, Map.of("a", 5), 0, false, new Random()).minister());
+    }
+
+    @Test
+    void anyAndConflictListsDecideWhetherAPerkIsUsable() {
+        Perk any = new Perk("a", "a", List.of(), List.of(), List.of("Bank", "Skyblock"), List.of(), true, List.of(),
+                new MemoryConfiguration());
+        Perk conflict = new Perk("c", "c", List.of(), List.of(), List.of(), List.of("Hunger"), true, List.of(),
+                new MemoryConfiguration());
+        assertTrue(any.usable(p -> p.equals("Skyblock")));
+        assertTrue(!any.usable(p -> false));
+        assertTrue(conflict.usable(p -> false));
+        assertTrue(!conflict.usable(p -> p.equals("Hunger")));
     }
 }

@@ -65,6 +65,9 @@ public final class MayorController implements Listener {
     private BukkitTask task;
     private final Set<String> remindersSent = new HashSet<>();
     private final Map<UUID, String> myBallots = new ConcurrentHashMap<>();
+    /** Players whose ballot staff voided in the open election: they cannot cast again in it. */
+    private final Set<UUID> barred = ConcurrentHashMap.newKeySet();
+    private long lastClosedId = Long.MIN_VALUE;
     private final Map<UUID, Long> lastClick = new ConcurrentHashMap<>();
     private final Set<UUID> casting = ConcurrentHashMap.newKeySet();
 
@@ -161,6 +164,31 @@ public final class MayorController implements Listener {
             }
         }
 
+        // results come from the newest ended election, so one counted in the same step as the next one opens
+        // is still announced; at startup the last one is only remembered, never announced again
+        ElectionRow closed = next.lastClosed();
+        long closedId = closed == null ? -1 : closed.id();
+        if (closedId != lastClosedId) {
+            boolean fresh = lastClosedId != Long.MIN_VALUE && !firstApply && closed != null;
+            lastClosedId = closedId;
+            if (fresh) {
+                Bukkit.getPluginManager().callEvent(new ElectionCloseEvent(closed.number(), closed.winner(),
+                        closed.minister(), closed.total()));
+                if (settings().announceClose) {
+                    if (closed.winner() != null) {
+                        broadcast("announce-result", "number", Integer.toString(closed.number()),
+                                "mayor", name(closed.winner()), "ballots", Integer.toString(closed.total()));
+                    } else if (ElectionRow.EXTENDED.equals(closed.status())) {
+                        broadcast(next.term() == null ? "announce-extended-no-mayor" : "announce-extended",
+                                "number", Integer.toString(closed.number()));
+                    } else {
+                        broadcast(next.term() == null ? "announce-skipped-no-mayor" : "announce-skipped",
+                                "number", Integer.toString(closed.number()));
+                    }
+                }
+            }
+        }
+
         ElectionRow election = next.election();
         ElectionRow before = prev.election();
         if (!firstApply && election != null) {
@@ -172,27 +200,16 @@ public final class MayorController implements Listener {
                 }
                 Bukkit.getPluginManager().callEvent(new ElectionOpenEvent(election.number(), ids, election.closesAt()));
                 myBallots.clear();
+                barred.clear();
                 if (settings().announceOpen) {
                     broadcast("announce-open", "number", Integer.toString(election.number()),
                             "time", Durations.format(Duration.ofMillis(election.closesAt() - next.now())));
                 }
             }
-            boolean justClosed = before != null && before.id() == election.id() && before.open() && !election.open();
-            if (justClosed) {
-                Bukkit.getPluginManager().callEvent(new ElectionCloseEvent(election.number(), election.winner(),
-                        election.minister(), election.total()));
-                if (settings().announceClose) {
-                    if (election.winner() != null) {
-                        broadcast("announce-result", "number", Integer.toString(election.number()),
-                                "mayor", name(election.winner()), "ballots", Integer.toString(election.total()));
-                    } else if (ElectionRow.EXTENDED.equals(election.status())) {
-                        broadcast(next.term() == null ? "announce-extended-no-mayor" : "announce-extended",
-                                "number", Integer.toString(election.number()));
-                    } else {
-                        broadcast(next.term() == null ? "announce-skipped-no-mayor" : "announce-skipped",
-                                "number", Integer.toString(election.number()));
-                    }
-                }
+            // the same election with a new candidate list: a reroll, so cached choices are stale
+            if (before != null && before.id() == election.id() && election.open()
+                    && !candidateIds(prev).equals(candidateIds(next))) {
+                myBallots.clear();
             }
         }
 
@@ -202,7 +219,7 @@ public final class MayorController implements Listener {
 
         // reminders before the close, each once per election; one line even when several are due at once,
         // and none that is as long as the election itself (the opening announcement already says it)
-        if (next.electionOpen()) {
+        if (next.electionOpen() && !next.paused()) {
             long left = election.closesAt() - next.now();
             long length = election.closesAt() - election.opensAt();
             boolean due = Reminders.due(settings().reminders, election.id(), left, length, remindersSent);
@@ -248,12 +265,11 @@ public final class MayorController implements Listener {
             return;
         }
         long electionId = snap.election().id();
-        service.ballotOf(electionId, id).thenAccept(choice -> Bukkit.getScheduler().runTask(plugin, () -> {
-            if (choice != null) {
-                myBallots.put(id, choice);
-            } else {
-                myBallots.remove(id);
+        service.ballotRaw(electionId, id).thenAccept(raw -> Bukkit.getScheduler().runTask(plugin, () -> {
+            String choice = remember(id, raw);
+            if (choice == null && !barred.contains(id)) {
                 if (remind && settings().joinReminder && player.isOnline() && snapshot.electionOpen()
+                        && !snapshot.paused()
                         && player.hasPermission("royalmayors.ballot")
                         && eligibility.check(player, settings()) == null
                         && oldEnough(player, snapshot)) {
@@ -271,8 +287,43 @@ public final class MayorController implements Listener {
     public void onQuit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();
         myBallots.remove(id);
+        barred.remove(id);
         lastClick.remove(id);
         ModifierRegistry.forget(id);
+    }
+
+    // caches a stored ballot; returns the real choice, or null for none or a voided one
+    private String remember(UUID id, String raw) {
+        if (ElectionService.BARRED.equals(raw)) {
+            barred.add(id);
+            myBallots.remove(id);
+            return null;
+        }
+        barred.remove(id);
+        if (raw == null || raw.startsWith("~")) {
+            myBallots.remove(id);
+            return null;
+        }
+        myBallots.put(id, raw);
+        return raw;
+    }
+
+    /** Forgets every cached choice (after a reroll on this server), so menus read them again. */
+    public void forgetBallots() {
+        myBallots.clear();
+    }
+
+    /** Whether staff voided this player's ballot in the open election, as far as this server knows. */
+    public boolean barred(UUID player) {
+        return barred.contains(player);
+    }
+
+    private static List<String> candidateIds(Snapshot snap) {
+        List<String> ids = new ArrayList<>();
+        for (DrawnCandidate c : snap.candidates()) {
+            ids.add(c.candidateId());
+        }
+        return ids;
     }
 
     /** The candidate this player chose in the open election, as far as this server knows. */
@@ -287,12 +338,10 @@ public final class MayorController implements Listener {
             then.run();
             return;
         }
-        service.ballotOf(snap.election().id(), player.getUniqueId())
-                .whenComplete((choice, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
-                    if (choice != null) {
-                        myBallots.put(player.getUniqueId(), choice);
-                    } else {
-                        myBallots.remove(player.getUniqueId());
+        service.ballotRaw(snap.election().id(), player.getUniqueId())
+                .whenComplete((raw, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (error == null) {
+                        remember(player.getUniqueId(), raw);
                     }
                     then.run();
                 }));
@@ -328,15 +377,12 @@ public final class MayorController implements Listener {
             done.accept(CastResult.TOO_NEW);
             return;
         }
+        // a cached choice can be stale after a reroll or a staff void, so the database decides "same"
         String before = myBallots.get(id);
-        if (candidateId.equals(before)) {
-            casting.remove(id);
-            lang().send(player, "ballot-same", "candidate", name(candidateId));
-            done.accept(CastResult.SAME);
-            return;
-        }
         BallotCastEvent event = new BallotCastEvent(player, candidateId, before);
-        Bukkit.getPluginManager().callEvent(event);
+        if (!candidateId.equals(before)) {
+            Bukkit.getPluginManager().callEvent(event);
+        }
         if (event.isCancelled()) {
             casting.remove(id);
             done.accept(CastResult.CLOSED);
@@ -350,6 +396,9 @@ public final class MayorController implements Listener {
                     CastResult r = error != null || result == null ? CastResult.ERROR : result;
                     if (r.accepted() || r == CastResult.SAME) {
                         myBallots.put(id, candidateId);
+                    } else if (r == CastResult.VOIDED) {
+                        barred.add(id);
+                        myBallots.remove(id);
                     }
                     if (player.isOnline()) {
                         message(player, r, candidateId);

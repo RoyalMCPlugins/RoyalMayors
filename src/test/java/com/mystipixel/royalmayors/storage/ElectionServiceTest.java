@@ -422,4 +422,33 @@ class ElectionServiceTest {
         assertTrue(!service.snapshot().joinCutoff());
         assertEquals(CastResult.NEW, service.cast(snap.election().id(), new ElectionService.Voter(late, null), cand).get());
     }
+
+    @Test
+    void timeSpentPausedIsAddedBackToTheElection() throws Exception {
+        Snapshot snap = service.tick();
+        long closes = snap.election().closesAt();
+        assertEquals("paused", service.pause("test", true).get());
+        assertEquals("already-paused", service.pause("test", true).get());
+        assertEquals("paused", service.forceEnd("test").get());
+        Thread.sleep(50);
+        assertEquals("resumed", service.pause("test", false).get());
+        assertEquals("not-paused", service.pause("test", false).get());
+        long after = service.snapshot().election().closesAt();
+        assertTrue(after >= closes + 40, "closes later by the paused time");
+    }
+
+    @Test
+    void oneCandidateCannotBeMayorAndMinister() throws Exception {
+        service.tick();
+        assertEquals("same", service.setMayor("test", "c3", "c3").get());
+    }
+
+    @Test
+    void aStaffVoidIsVisibleToTheMenus() throws Exception {
+        Snapshot snap = service.tick();
+        UUID a = UUID.randomUUID();
+        service.cast(snap.election().id(), new ElectionService.Voter(a, null), snap.candidates().get(0).candidateId()).get();
+        service.voidBallot("test", a).get();
+        assertEquals(ElectionService.BARRED, service.ballotRaw(snap.election().id(), a).get());
+    }
 }

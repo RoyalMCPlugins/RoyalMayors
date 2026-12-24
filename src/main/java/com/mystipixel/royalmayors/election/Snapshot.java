@@ -11,6 +11,7 @@ import java.util.Map;
  * candidates, the live counts while it is open, the term in office, and when the next election opens.
  * {@code joinCutoff} is whether the seen-before-open rule applies to that election: it does not while the
  * server waits for its first mayor, since nobody can have joined before the very first election opened.
+ * {@code lastClosed} is the newest election that has ended (counted, extended or skipped), for announcements.
  */
 public record Snapshot(
         ElectionRow election,
@@ -21,10 +22,11 @@ public record Snapshot(
         long dbNow,
         long localNow,
         long nextOpensAt,
-        boolean joinCutoff
+        boolean joinCutoff,
+        ElectionRow lastClosed
 ) {
 
-    public static final Snapshot EMPTY = new Snapshot(null, List.of(), Map.of(), null, false, 0, 0, 0, false);
+    public static final Snapshot EMPTY = new Snapshot(null, List.of(), Map.of(), null, false, 0, 0, 0, false, null);
 
     public Snapshot {
         candidates = List.copyOf(candidates);

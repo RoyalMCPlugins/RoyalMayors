@@ -39,6 +39,12 @@ public final class Database implements AutoCloseable {
             logger.warning("storage.table-prefix '" + prefix + "' is not a plain name; using 'rm'.");
             prefix = "rm";
         }
+        if (!type.equals("sqlite") && !type.equals("mysql") && !type.equals("mariadb")) {
+            // kept on SQLite so the server keeps running, but said loudly: on a network this server would run
+            // its own separate election
+            logger.severe("storage.type '" + type + "' is not sqlite, mysql or mariadb. Using SQLite for this "
+                    + "server only. Fix storage.type in config.yml if servers should share one election.");
+        }
         HikariConfig hikari = new HikariConfig();
         hikari.setPoolName("RoyalMayors");
         if (type.equals("mysql") || type.equals("mariadb")) {

@@ -86,8 +86,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         val executor = DbExecutor("RoyalMayors", MainThread.bukkit(this), logger)
         this.dbExecutor = executor
         val electionService = try {
-            ElectionService(Store(db), executor, serverId, logger, { settings() }, { content },
-                { name -> server.pluginManager.getPlugin(name) != null })
+            ElectionService(Store(db), executor, serverId, logger, { settings() }, { content }, ::isInstalled)
         } catch (e: SQLException) {
             logger.severe("Could not prepare the election tables: ${e.message}. Disabling RoyalMayors.")
             server.pluginManager.disablePlugin(this)
@@ -124,9 +123,11 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         // other plugins (EcoMinions) finish enabling after us; hook them a tick later
         server.scheduler.runTask(this, Runnable {
             MinionHook.init(logger)
+            refreshInstalled()
             PerkLayer.compile(this, content)
             controller.start()
         })
+        server.scheduler.runTaskTimer(this, Runnable { refreshInstalled() }, 100L, 100L)
         logger.info("RoyalMayors enabled with ${content.candidates().size} candidates and ${content.perks().size} perks.")
     }
 
@@ -148,6 +149,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
     }
 
     private fun loadFiles() {
+        refreshInstalled()
         val file = File(dataFolder, "config.yml")
         val yaml = YamlConfiguration()
         try {
@@ -164,10 +166,38 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
             }
         }
         messages = Messages.load(this, logger)
-        content.load(dataFolder) { name -> server.pluginManager.getPlugin(name) != null }
+        content.load(dataFolder, ::isInstalled)
         eligibility.load(settings())
         loadKey()
     }
+
+    // Names of installed plugins and loaded eco extensions, lower case. Built on the main thread (extensions can
+    // be reloaded there) and read from the database thread when a ballot is drawn.
+    @Volatile
+    private var installed: Set<String> = emptySet()
+
+    /** Main thread: lists installed plugins and eco extensions such as RoyalGarden, which has no plugin.yml. */
+    fun refreshInstalled() {
+        val names = HashSet<String>()
+        for (plugin in server.pluginManager.plugins) {
+            names += plugin.name.lowercase()
+            try {
+                if (plugin is com.willfp.eco.core.EcoPlugin && plugin.isEnabled && plugin.isSupportingExtensions) {
+                    plugin.extensionLoader.loadedExtensions.forEach { names += it.name.lowercase() }
+                }
+            } catch (e: Exception) {
+                // keep what we have for this plugin; the next refresh tries again
+            } catch (e: LinkageError) {
+            }
+        }
+        installed = names
+    }
+
+    /**
+     * Whether a plugin or an eco extension is installed. Extensions only show up once their host plugin has
+     * enabled, which for RoyalSkyblock is after RoyalMayors.
+     */
+    fun isInstalled(name: String): Boolean = name.lowercase() in installed
 
     private fun loadKey() {
         val name = settings().keyFile
@@ -225,9 +255,9 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
                     saveResource(path, true)
                     logger.info("Updated $path: ${fix.reason} Your previous copy is $path.old.")
                 } catch (e: Exception) {
-                    logger.warning("Could not update $path (${e.message}). ${fix.reason} ${fix.hint}")
+                    logger.warning("Could not update $path (${e.message}). ${fix.reason} ${fix.hint ?: ""}")
                 }
-            } else if (path !in noted && !text.contains("player_placed")) {
+            } else if (fix.hint != null && path !in noted && !text.contains("player_placed")) {
                 logger.warning("$path was edited, so it was not updated. ${fix.reason} ${fix.hint} "
                         + "This warning is shown once.")
                 noted.add(path)
@@ -264,7 +294,8 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         }
     }
 
-    private class PerkFix(val oldHashes: Set<String>, val reason: String, val hint: String)
+    // hint is null for an improvement: an edited copy is then left alone without a warning
+    private class PerkFix(val oldHashes: Set<String>, val reason: String, val hint: String? = null)
 
     private companion object {
         // SHA-256 of each file as 2026.50.0 wrote it
@@ -285,6 +316,30 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
                 "Harvest Season multiplied placed melons, pumpkins and sugar cane, which copied items.",
                 "Move melon, pumpkin and sugar_cane into a second effect with `player_placed: false`. Don't add it "
                         + "to the crops: planted crops count as placed, so that would turn their bonus off."
+            ),
+            "perks/high_interest.yml" to PerkFix(
+                setOf("ee14c2e81387ac9bf0343489f0db89da6d4d33b73c163df6e7efcddc41b02b1a"),
+                "It is no longer drawn on servers without a bank."
+            ),
+            "perks/thrift.yml" to PerkFix(
+                setOf("afdc159f0039dee699a5c7f96a4ff379ac41968cebbdaea2f925b798101b3741"),
+                "It is no longer drawn on servers without RoyalAuctions or RoyalBazaar."
+            ),
+            "perks/tycoons_deal.yml" to PerkFix(
+                setOf("418ac96a176ad1eecea8981347bd481e69829533cf85981ba1f7d05a65cbb717"),
+                "It is no longer drawn on servers without a market or bank to discount."
+            ),
+            "perks/tireless.yml" to PerkFix(
+                setOf("f84a698fa4ae4f1e1b364716c003d5da570d848ee0cad40084671755a9c7c401"),
+                "It is no longer drawn on servers where RoyalHunger stops hunger."
+            ),
+            "perks/topsy_turvy.yml" to PerkFix(
+                setOf("5169523ddc3f424ec1724b7f2c0149db14bc12d24951192c83c968a5616bf356"),
+                "It is no longer drawn on servers where RoyalHunger stops hunger."
+            ),
+            "perks/low_fees.yml" to PerkFix(
+                setOf("e1fca7a7a67022ae3ba64ce5ce0c752095a46cb32a35cd3d227acf25be5ad5b9"),
+                "It now also lowers the auction sales tax, when that tax is turned on."
             ),
         )
 
