@@ -104,7 +104,9 @@ public final class ElectionService {
                         settings.get());
                 next = window == null ? 0 : Math.max(now, window[0].toEpochMilli());
             }
-            return new Snapshot(latest, candidates, counts, term, paused, now, System.currentTimeMillis(), next);
+            boolean cutoff = latest != null && store.termStartedBefore(tx, latest.opensAt());
+            return new Snapshot(latest, candidates, counts, term, paused, now, System.currentTimeMillis(), next,
+                    cutoff);
         });
     }
 
@@ -303,7 +305,10 @@ public final class ElectionService {
                     && (firstSeen == null || firstSeen + s.minAccountAge.toMillis() > now)) {
                 return CastResult.TOO_NEW;
             }
-            if (s.seenBeforeOpen && (firstSeen == null || firstSeen >= row.opensAt())) {
+            // While the server waits for its first mayor nobody can have joined before the election opened, so the
+            // rule would bar everyone; account age and playtime still apply.
+            if (s.seenBeforeOpen && (firstSeen == null || firstSeen >= row.opensAt())
+                    && store.termStartedBefore(tx, row.opensAt())) {
                 return CastResult.LATE;
             }
             String existing = store.ballotOf(tx, electionId, voter.player());

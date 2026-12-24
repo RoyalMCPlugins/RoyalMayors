@@ -190,6 +190,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         }
         val firstRun = !File(dataFolder, "candidates").exists() && !File(dataFolder, "perks").exists()
         if (!firstRun) {
+            upgradeBundledPerks()
             return
         }
         val index = getResource("bundled-content.txt") ?: return
@@ -198,6 +199,46 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
                 if (getResource(line) != null) {
                     saveResource(line, false)
                 }
+            }
+        }
+    }
+
+    // Perk files that shipped with a bug. A copy the owner never edited is replaced with the fixed one (the old
+    // copy is kept next to it as .old); an edited copy is left alone and the console says once what to change.
+    private fun upgradeBundledPerks() {
+        val notedFile = File(dataFolder, "perks/.fixes-noted")
+        val noted = if (notedFile.isFile) notedFile.readLines().map { it.trim() }.toMutableSet() else mutableSetOf()
+        var notedChanged = false
+        for ((path, fix) in FIXED_PERKS) {
+            val file = File(dataFolder, path)
+            if (!file.isFile) {
+                continue
+            }
+            val text = try {
+                file.readText()
+            } catch (e: IOException) {
+                continue
+            }
+            if (sha256(text.replace("\r\n", "\n")) in fix.oldHashes) {
+                try {
+                    file.copyTo(File(dataFolder, "$path.old"), overwrite = true)
+                    saveResource(path, true)
+                    logger.info("Updated $path: ${fix.reason} Your previous copy is $path.old.")
+                } catch (e: Exception) {
+                    logger.warning("Could not update $path (${e.message}). ${fix.reason} ${fix.hint}")
+                }
+            } else if (path !in noted && !text.contains("player_placed")) {
+                logger.warning("$path was edited, so it was not updated. ${fix.reason} ${fix.hint} "
+                        + "This warning is shown once.")
+                noted.add(path)
+                notedChanged = true
+            }
+        }
+        if (notedChanged) {
+            try {
+                notedFile.writeText(noted.joinToString("\n", postfix = "\n"))
+            } catch (e: IOException) {
+                // only means the warning shows again next start
             }
         }
     }
@@ -221,5 +262,33 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
             } catch (ignored: Exception) {
             }
         }
+    }
+
+    private class PerkFix(val oldHashes: Set<String>, val reason: String, val hint: String)
+
+    private companion object {
+        // SHA-256 of each file as 2026.50.0 wrote it
+        val FIXED_PERKS = mapOf(
+            "perks/jesters_luck.yml" to PerkFix(
+                setOf("a560f1b2dfecc84180524e7e1bcac01ded0d6fe5ec697a043ba59638c7abcc58"),
+                "Jester's Luck multiplied drops from blocks players placed, which copied items.",
+                "Add `player_placed: false` under its filters, and leave out blocks that can fall (sand, gravel, "
+                        + "anvils, concrete powder) and two-block blocks (doors, beds, tall flowers)."
+            ),
+            "perks/prospect.yml" to PerkFix(
+                setOf("a3d3b199681e146a93f051e724c257e267daa41e06d16f040430ba2a0d8cdb2c"),
+                "Prospector multiplied drops from ores players placed, which copied items.",
+                "Add `player_placed: false` under its filters."
+            ),
+            "perks/harvest_season.yml" to PerkFix(
+                setOf("438a6e8a41687a945e5bf1828ee5866c76f6602ea9a84c1f8a1987190101878a"),
+                "Harvest Season multiplied placed melons, pumpkins and sugar cane, which copied items.",
+                "Move melon, pumpkin and sugar_cane into a second effect with `player_placed: false`. Don't add it "
+                        + "to the crops: planted crops count as placed, so that would turn their bonus off."
+            ),
+        )
+
+        fun sha256(text: String): String = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
     }
 }

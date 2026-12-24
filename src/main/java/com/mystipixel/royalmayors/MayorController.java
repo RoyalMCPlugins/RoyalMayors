@@ -237,7 +237,7 @@ public final class MayorController implements Listener {
         if (!s.minAccountAge.isZero() && first + s.minAccountAge.toMillis() > snap.now()) {
             return false;
         }
-        return !s.seenBeforeOpen || first < snap.election().opensAt();
+        return !s.seenBeforeOpen || !snap.joinCutoff() || first < snap.election().opensAt();
     }
 
     private void joined(Player player, boolean remind) {

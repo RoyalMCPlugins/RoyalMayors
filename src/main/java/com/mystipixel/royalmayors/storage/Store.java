@@ -384,6 +384,17 @@ public final class Store {
 
     // ---- terms ----
 
+    /** Whether anyone took office before {@code at}: false while a server waits for its first mayor. */
+    public boolean termStartedBefore(Tx tx, long at) throws SQLException {
+        try (PreparedStatement ps = tx.connection().prepareStatement(
+                "SELECT 1 FROM " + t("terms") + " WHERE started_at < ? LIMIT 1")) {
+            ps.setLong(1, at);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
     public TermRow currentTerm(Tx tx) throws SQLException {
         try (Statement s = tx.connection().createStatement();
              ResultSet rs = s.executeQuery("SELECT * FROM " + t("terms") + " ORDER BY id DESC LIMIT 1")) {

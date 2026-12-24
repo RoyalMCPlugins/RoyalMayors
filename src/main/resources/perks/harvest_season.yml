@@ -11,7 +11,16 @@ effects:
     triggers:
       - block_item_drop
     filters:
-      blocks: [wheat, carrots, potatoes, beetroots, nether_wart, melon, pumpkin, sugar_cane, cocoa]
+      blocks: [wheat, carrots, potatoes, beetroots, nether_wart, cocoa]
+  # these drop themselves, so a placed one could be broken again for more
+  - id: multiply_drops
+    args:
+      multiplier: 1.25
+    triggers:
+      - block_item_drop
+    filters:
+      player_placed: false
+      blocks: [melon, pumpkin, sugar_cane]
 minister-description:
   - "&7+10% crop drops."
 minister-effects:
@@ -21,5 +30,14 @@ minister-effects:
     triggers:
       - block_item_drop
     filters:
-      blocks: [wheat, carrots, potatoes, beetroots, nether_wart, melon, pumpkin, sugar_cane, cocoa]
+      blocks: [wheat, carrots, potatoes, beetroots, nether_wart, cocoa]
+  # these drop themselves, so a placed one could be broken again for more
+  - id: multiply_drops
+    args:
+      multiplier: 1.1
+    triggers:
+      - block_item_drop
+    filters:
+      player_placed: false
+      blocks: [melon, pumpkin, sugar_cane]
 conditions: []
