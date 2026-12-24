@@ -103,11 +103,19 @@ public final class MayorController implements Listener {
     // ---------------------------------------------------------------- polling
 
     public void start() {
-        stop();
-        task = Bukkit.getScheduler().runTaskTimer(plugin, this::poll, 20L, 100L);
+        startPolling();
         for (Player player : Bukkit.getOnlinePlayers()) {
             joined(player, false);
         }
+    }
+
+    /**
+     * (Re)starts the 5 second update. eco cancels every task of the plugin when it reloads it, which it also
+     * does once at the end of startup, so the plugin calls this again from createTasks.
+     */
+    public void startPolling() {
+        stop();
+        task = Bukkit.getScheduler().runTaskTimer(plugin, this::poll, 20L, 100L);
     }
 
     public void stop() {
