@@ -17,10 +17,6 @@ public final class EconGuardBridge {
         this.guard = new EconGuardReporter(logger);
     }
 
-    public boolean present() {
-        return guard.isPresent();
-    }
-
     public boolean isYoung(UUID player) {
         return guard.isYoung(player);
     }

@@ -71,8 +71,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         val serverId = try {
             ServerId.resolve(storage?.getString("server-id", "") ?: "", dataFolder.toPath())
         } catch (e: IOException) {
-            logger.severe("Could not read or write the server id file: ${e.message}. Disabling RoyalMayors.")
-            server.pluginManager.disablePlugin(this)
+            com.mystipixel.royalcommon.util.Startup.fail(this, "Could not read or write the server id file", e)
             return
         }
         val db = try {

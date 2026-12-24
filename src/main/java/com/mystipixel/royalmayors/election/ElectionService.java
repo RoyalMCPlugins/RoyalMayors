@@ -55,6 +55,7 @@ public final class ElectionService {
     private final Random random = new SecureRandom();
     /** When the console was last told an election could not open for want of candidates (database thread). */
     private volatile long shortWarnedAt;
+    private boolean beatFailWarned;
     private static final long SHORT_WARN_EVERY = Duration.ofHours(1).toMillis();
 
     public ElectionService(Store store, DbExecutor db, String serverId, Logger logger, Supplier<Settings> settings,
@@ -87,8 +88,10 @@ public final class ElectionService {
         }
         try {
             duplicates.beat();
+            beatFailWarned = false;
         } catch (SQLException e) {
-            logger.log(Level.FINE, "Duplicate server check failed", e);
+            logger.log(beatFailWarned ? Level.FINE : Level.WARNING, "Duplicate server check failed", e);
+            beatFailWarned = true;
         }
         if (holder) {
             boolean paused = store.database().tx().inTransaction(tx -> "1".equals(store.state(tx, "paused")));

@@ -78,6 +78,13 @@ jobs:
 
       # bin/ holds only the libreforgeJar output (the jar with libreforge embedded), which is the one to ship;
       # build/libs holds the plain and -sources jars, which must NOT be released.
+      - name: No dev build of royal-common in a release
+        if: steps.prep.outputs.release == 'true'
+        run: |
+          if grep -Eq -- 'royal-common:[^"]*-dev\.|royal-common/maven-dev' build.gradle.kts; then
+            echo "::error::build.gradle.kts still uses a royal-common dev build"; exit 1
+          fi
+
       - name: Build
         if: steps.prep.outputs.release == 'true'
         run: ./gradlew build --no-daemon
