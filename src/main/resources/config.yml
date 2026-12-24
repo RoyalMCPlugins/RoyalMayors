@@ -31,6 +31,12 @@ ballot:
   low-turnout: extend
   # Ballots of older elections are deleted.
   keep-ballots-for: 6
+  # Console commands run once when a player casts their first ballot in an election (changing it later or a
+  # redraw pays nothing more). %player% is the name, %uuid% the id. Empty turns rewards off. Example:
+  #   rewards:
+  #     - "eco give %player% 500"
+  #     - "xp add %player% 50 points"
+  rewards: []
   specials:
     # A special candidate takes one ballot slot every Nth election (0 turns them off).
     every: 4

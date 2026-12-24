@@ -462,6 +462,9 @@ public final class MayorController implements Listener {
                             }
                         }
                     }
+                    if (r == CastResult.NEW && !settings().ballotRewards.isEmpty()) {
+                        reward(player, electionId);
+                    }
                     if (r.accepted()) {
                         pollSoon();
                     }
@@ -503,10 +506,37 @@ public final class MayorController implements Listener {
         return p == null ? perkId : p.name();
     }
 
+    // the database claim makes the reward once per player and election, even after a reroll or a restart
+    private void reward(Player player, long electionId) {
+        String name = player.getName();
+        String uuid = player.getUniqueId().toString();
+        service.claimBallotReward(electionId, player.getUniqueId()).thenAccept(first -> {
+            if (!first) {
+                return;
+            }
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                for (String command : settings().ballotRewards) {
+                    String line = command.replace("%player%", name).replace("%uuid%", uuid);
+                    if (line.startsWith("/")) {
+                        line = line.substring(1);
+                    }
+                    try {
+                        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), line);
+                    } catch (RuntimeException e) {
+                        plugin.getLogger().log(Level.WARNING, "Ballot reward command failed: " + line, e);
+                    }
+                }
+            });
+        });
+    }
+
     /** "42%", "17", or "?" depending on the results setting and turnout. */
     public String share(Snapshot snap, String candidateId) {
-        int total = snap.totalBallots();
-        int mine = snap.counts().getOrDefault(candidateId, 0);
+        return share(snap.totalBallots(), snap.counts().getOrDefault(candidateId, 0));
+    }
+
+    /** The same for saved results: one candidate's ballots out of the total. */
+    public String share(int total, int mine) {
         Settings s = settings();
         if (s.results == Settings.Results.HIDDEN || total < s.hideResultsBelow) {
             return lang().raw("results-hidden");

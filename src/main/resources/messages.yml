@@ -183,3 +183,8 @@ menu:
       - "&7%source%"
       - ""
     perk: "&f• %perk%"
+    results-header:
+      - ""
+      - "&eResult &7(%ballots% ballots)"
+    result: "&7%candidate%: &f%share%"
+    result-winner: "&a%candidate%: &f%share%"

@@ -48,6 +48,8 @@ public final class Settings {
     public final boolean announceClose;
     public final List<Duration> reminders;
     public final boolean joinReminder;
+    /** Console commands run once per player per election when their first ballot is accepted. */
+    public final List<String> ballotRewards;
     /** How long after a close a player who missed the result is told on join; zero turns it off. */
     public final Duration resultOnJoin;
 
@@ -96,6 +98,7 @@ public final class Settings {
         this.minBallots = Math.max(0, ballot.getInt("min-ballots", 3));
         this.lowTurnoutRandom = "random".equalsIgnoreCase(ballot.getString("low-turnout", "extend"));
         this.keepBallots = Math.max(1, ballot.getInt("keep-ballots-for", 6));
+        this.ballotRewards = List.copyOf(ballot.getStringList("rewards"));
 
         ConfigurationSection el = section(c, "eligibility");
         this.minPlaytime = Durations.parseOrZero(el.getString("min-playtime"), Duration.ofHours(2));
