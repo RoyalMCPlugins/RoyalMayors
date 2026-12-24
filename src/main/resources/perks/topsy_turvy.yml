@@ -3,6 +3,8 @@ icon: POISONOUS_POTATO
 description:
   - "&cLose hunger 50% faster."
 requires-plugins: []
+# RoyalHunger stops hunger, so this perk would do nothing there
+conflicts-plugins: [RoyalHunger]
 minister: false
 effects:
   - id: hunger_multiplier

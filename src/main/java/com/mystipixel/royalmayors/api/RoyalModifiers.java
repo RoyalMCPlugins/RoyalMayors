@@ -8,7 +8,7 @@ import java.util.UUID;
  * Read side of the {@code royal_modifier} effect, for other plugins. Only JDK types, so callers reach it by
  * reflection without a compile dependency. Every method returns a neutral value instead of throwing.
  *
- * <p>Keys in use: {@code auction_fee}, {@code bazaar_spread}, {@code bank_interest}, {@code upgrade_cost},
+ * <p>Keys in use: {@code auction_fee}, {@code auction_tax}, {@code bazaar_spread}, {@code bank_interest}, {@code upgrade_cost},
  * {@code garden_visitor_timer}, {@code garden_pest_rate}. Any other key works the same way.
  */
 public final class RoyalModifiers {

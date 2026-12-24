@@ -145,7 +145,8 @@ public final class BallotDraw {
                 continue;
             }
             CandidateState state = newStates.get(candidate.id());
-            if (state == null || state.heldPerks().isEmpty()) {
+            // held perks are checked again, so a candidate whose perks all need a removed plugin sits out
+            if (state == null || usableHeld(state, candidate, perks, pluginPresent).isEmpty()) {
                 continue;
             }
             eligible.add(candidate);
@@ -168,7 +169,7 @@ public final class BallotDraw {
         }
 
         for (Candidate candidate : chosen) {
-            List<String> held = newStates.get(candidate.id()).heldPerks();
+            List<String> held = usableHeld(newStates.get(candidate.id()), candidate, perks, pluginPresent);
             List<String> ministerPool = new ArrayList<>();
             for (String id : validPerks(candidate.perks(), perks, pluginPresent)) {
                 if (perks.get(id).minister()) {
@@ -208,11 +209,19 @@ public final class BallotDraw {
         return new CandidateState(candidate.id(), pick(pool, candidate.startingPerks(), random), true);
     }
 
-    static List<String> validPerks(List<String> ids, Map<String, Perk> perks, Predicate<String> pluginPresent) {
+    /** The perks a candidate holds that can still work here. */
+    public static List<String> usableHeld(CandidateState state, Candidate candidate, Map<String, Perk> perks,
+                                          Predicate<String> pluginPresent) {
+        List<String> held = new ArrayList<>(state.heldPerks());
+        held.retainAll(validPerks(candidate.perks(), perks, pluginPresent));
+        return held;
+    }
+
+    public static List<String> validPerks(List<String> ids, Map<String, Perk> perks, Predicate<String> pluginPresent) {
         List<String> out = new ArrayList<>();
         for (String id : ids) {
             Perk perk = perks.get(id);
-            if (perk != null && !out.contains(id) && Content.available(perk.requiresPlugins(), pluginPresent)) {
+            if (perk != null && !out.contains(id) && perk.usable(pluginPresent)) {
                 out.add(id);
             }
         }

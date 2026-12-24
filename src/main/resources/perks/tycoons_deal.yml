@@ -4,6 +4,8 @@ description:
   - "&7Auction fees and Bazaar spread halved,"
   - "&7bank interest x1.5."
 requires-plugins: []
+# any one of these is enough; with none of them the perk does nothing, so it is not drawn
+requires-any-plugins: [RoyalAuctions, RoyalBazaar, RoyalBank, RoyalSkyblock]
 minister: false
 effects:
   - id: royal_modifier

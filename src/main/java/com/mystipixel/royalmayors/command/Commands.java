@@ -232,7 +232,7 @@ public final class Commands implements TabExecutor {
         Player target = args.length > 1 ? Bukkit.getPlayerExact(args[1]) : (sender instanceof Player p ? p : null);
         if (target != null) {
             List<String> parts = new ArrayList<>();
-            for (String key : List.of("auction_fee", "bazaar_spread", "bank_interest", "upgrade_cost",
+            for (String key : List.of("auction_fee", "auction_tax", "bazaar_spread", "bank_interest", "upgrade_cost",
                     "garden_visitor_timer", "garden_pest_rate")) {
                 parts.add(key + "=" + ModifierRegistry.multiplier(target.getUniqueId(), key));
             }

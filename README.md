@@ -61,7 +61,9 @@ weight: 10
 name: "&eHarvest Season"
 icon: WHEAT
 description: ["&7+25% crop drops."]
-requires-plugins: []
+requires-plugins: []      # all of these must be installed (plugins or eco extensions such as RoyalGarden)
+requires-any-plugins: []  # at least one of these, when the list is not empty
+conflicts-plugins: []     # never drawn when one of these is installed
 minister: true            # false: never drawn as a minister perk
 effects:
   - id: multiply_drops
@@ -92,6 +94,7 @@ A file with an error keeps its last good version on reload.
 | Key | Read by | Effect |
 | --- | --- | --- |
 | `auction_fee` | RoyalAuctions | listing fee |
+| `auction_tax` | RoyalAuctions | sales tax on a sold listing (when the tax is turned on) |
 | `bazaar_spread` | RoyalBazaar | buy/sell spread, never below `trading.min-spread-multiplier` |
 | `bank_interest` | RoyalBank, RoyalSkyblock bank | interest rate (server-wide) |
 | `upgrade_cost` | RoyalSkyblock | island upgrade prices |
