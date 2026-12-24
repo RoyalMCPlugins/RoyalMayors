@@ -1,11 +1,68 @@
 name: "&dWild Card"
 icon: FIREWORK_ROCKET
 description:
-  - "&7Double experience orbs."
+  - "&7A different bonus every day of the term."
 requires-plugins: []
 minister: false
-effects:
-  - id: xp_multiplier
-    args:
-      multiplier: 2
+# One entry is active each day, switching at midnight in calendar.time-zone. The order is shuffled, and no
+# bonus runs two days in a row. Each entry takes a description (shown as "today") and effects.
+daily:
+  experience:
+    description:
+      - "&fToday: &7double experience orbs."
+    effects:
+      - id: xp_multiplier
+        args:
+          multiplier: 2
+  loot:
+    description:
+      - "&fToday: &7+25% mob drops."
+    effects:
+      - id: multiply_drops
+        args:
+          multiplier: 1.25
+          fractional: true
+        triggers:
+          - entity_item_drop
+  swift:
+    description:
+      - "&fToday: &7+10% movement speed."
+    effects:
+      - id: movement_speed_multiplier
+        args:
+          multiplier: 1.1
+  hardy:
+    description:
+      - "&fToday: &7+50% health regeneration."
+    effects:
+      - id: regen_multiplier
+        args:
+          multiplier: 1.5
+  fierce:
+    description:
+      - "&fToday: &7+15% melee and bow damage."
+    effects:
+      - id: damage_multiplier
+        args:
+          multiplier: 1.15
+        triggers:
+          - melee_attack
+          - bow_attack
+        filters:
+          not_entities:
+            - player
+  digger:
+    description:
+      - "&fToday: &7mine faster."
+    effects:
+      - id: mining_efficiency
+        args:
+          amount: 2
+  angler:
+    description:
+      - "&fToday: &7reel in 50% faster."
+    effects:
+      - id: reel_speed_multiplier
+        args:
+          multiplier: 1.5
 conditions: []

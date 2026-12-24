@@ -3,6 +3,9 @@ package com.mystipixel.royalmayors.command;
 import com.mystipixel.royalmayors.MayorController;
 import com.mystipixel.royalmayors.RoyalMayorsPlugin;
 import com.mystipixel.royalmayors.config.Candidate;
+import com.mystipixel.royalmayors.config.Content;
+import com.mystipixel.royalmayors.config.Perk;
+import com.mystipixel.royalmayors.config.Settings;
 import com.mystipixel.royalmayors.election.DrawnCandidate;
 import com.mystipixel.royalmayors.election.Office;
 import com.mystipixel.royalmayors.election.Snapshot;
@@ -32,7 +35,7 @@ import java.util.function.BiConsumer;
 public final class Commands implements TabExecutor {
 
     private static final List<String> ADMIN = List.of("status", "start", "end", "skip", "reroll", "pause", "resume",
-            "setmayor", "void", "audit", "log", "modifiers", "reload");
+            "setmayor", "void", "audit", "log", "modifiers", "preview", "reload");
 
     private final RoyalMayorsPlugin plugin;
 
@@ -161,6 +164,7 @@ public final class Commands implements TabExecutor {
                 }
             });
             case "modifiers" -> modifiers(sender, args);
+            case "preview" -> preview(sender);
             default -> lang().send(sender, "admin-help");
         }
     }
@@ -190,6 +194,80 @@ public final class Commands implements TabExecutor {
         if (snap.paused()) {
             lang().send(sender, "admin-status-paused");
         }
+    }
+
+    /**
+     * Who could stand in the next election and with which perks, and the reason anything is left out, from the
+     * files and plugins as they are now. Perks a candidate holds are drawn from these pools when the ballot opens.
+     */
+    private void preview(CommandSender sender) {
+        Content content = plugin.content();
+        Settings s = plugin.settings();
+        java.util.function.Predicate<String> present = plugin::isInstalled;
+        java.util.Set<String> inOffice = new java.util.HashSet<>();
+        Office office = Office.current();
+        if (office.mayor() != null) {
+            inOffice.add(office.mayor());
+        }
+        if (office.minister() != null) {
+            inOffice.add(office.minister());
+        }
+        int regulars = 0;
+        sender.sendMessage(Messages.color("&eNext election preview &7(ballot of " + s.draw.ballotSize()
+                + ", needs at least " + s.draw.minCandidates() + ")"));
+        for (Candidate c : content.candidates().values()) {
+            List<String> usable = new ArrayList<>();
+            List<String> left = new ArrayList<>();
+            for (String id : c.perks()) {
+                Perk p = content.perk(id);
+                String why = p == null ? "no perks/" + id + ".yml" : perkProblem(p, present);
+                if (why == null) {
+                    usable.add(id);
+                } else {
+                    left.add(id + " &8(" + why + ")");
+                }
+            }
+            String reason = null;
+            if (!Content.available(c.requiresPlugins(), present)) {
+                reason = "needs " + String.join(", ", missing(c.requiresPlugins(), present));
+            } else if (usable.isEmpty()) {
+                reason = "no usable perks";
+            } else if (inOffice.contains(c.id())) {
+                reason = "in office, sits this one out";
+            } else if (c.special() && !s.draw.specialRotation().contains(c.id())) {
+                reason = "special, not in ballot.specials.rotation";
+            }
+            if (reason == null && !c.special()) {
+                regulars++;
+            }
+            sender.sendMessage(Messages.color("  " + (reason == null ? "&a" : "&c") + c.id()
+                    + (c.special() ? " &d(special)" : "") + (reason == null ? "" : " &7- " + reason)));
+            if (!usable.isEmpty()) {
+                sender.sendMessage(Messages.color("    &7perks: &f" + String.join(", ", usable)));
+            }
+            if (!left.isEmpty()) {
+                sender.sendMessage(Messages.color("    &7left out: &c" + String.join("&7, &c", left)));
+            }
+        }
+        sender.sendMessage(Messages.color((regulars >= s.draw.minCandidates() ? "&a" : "&c") + regulars
+                + " regular candidate(s) can stand"
+                + (regulars >= s.draw.minCandidates() ? "." : ": too few, no election would open.")));
+    }
+
+    private static String perkProblem(Perk p, java.util.function.Predicate<String> present) {
+        List<String> need = missing(p.requiresPlugins(), present);
+        if (!need.isEmpty()) {
+            return "needs " + String.join(", ", need);
+        }
+        if (!p.requiresAnyPlugins().isEmpty() && p.requiresAnyPlugins().stream().noneMatch(present)) {
+            return "needs one of " + String.join(", ", p.requiresAnyPlugins());
+        }
+        List<String> clash = p.conflictsPlugins().stream().filter(present).toList();
+        return clash.isEmpty() ? null : "off with " + String.join(", ", clash);
+    }
+
+    private static List<String> missing(List<String> plugins, java.util.function.Predicate<String> present) {
+        return plugins.stream().filter(name -> !present.test(name)).toList();
     }
 
     private void audit(CommandSender sender, String[] args) {

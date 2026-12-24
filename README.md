@@ -67,13 +67,13 @@ conflicts-plugins: []     # never drawn when one of these is installed
 minister: true            # false: never drawn as a minister perk
 effects:
   - id: multiply_drops
-    args: {multiplier: 1.25}
+    args: {multiplier: 1.25, fractional: true}   # without fractional, libreforge rounds 1.25 down to 1
     triggers: [block_item_drop]
     filters: {blocks: [wheat, carrots, potatoes]}
 minister-description: ["&7+10% crop drops."]
 minister-effects:         # optional weaker version for the minister
   - id: multiply_drops
-    args: {multiplier: 1.1}
+    args: {multiplier: 1.1, fractional: true}
     triggers: [block_item_drop]
     filters: {blocks: [wheat, carrots, potatoes]}
 minion-effects: []        # given to every EcoMinions minion, e.g. minion_speed
@@ -81,6 +81,21 @@ conditions: []
 ```
 
 A file with an error keeps its last good version on reload.
+
+A perk can also change every day: under `daily:` give named entries, each with a `description` and `effects`.
+One entry is active each day (switching at midnight in `calendar.time-zone`, in a shuffled order with no entry
+two days running), on top of the perk's own `effects:`. The bundled Wild Card is an example. Daily entries are
+for the mayor (or the minister, when the perk has no `minister-effects:`); the perk's `conditions:` apply to every
+entry. Adding, removing or renaming entries reshuffles the schedule from then on.
+
+```yaml
+daily:
+  experience:
+    description: ["&fToday: &7double experience orbs."]
+    effects:
+      - id: xp_multiplier
+        args: {multiplier: 2}
+```
 
 ### Fees, rates and other plugins
 
@@ -119,6 +134,12 @@ There is deliberately no shop sell-price perk: a sell bonus would open a Bazaar 
 - Conditions `mayor_is` (`candidate`, optional `minister: true`), `perk_active` (`perk`), `election_open`.
 - Trigger `cast_ballot`: fires once per player per election. Use it to reward voting.
 
+Rewards for voting: `ballot.rewards` in config.yml is a list of console commands run once per player and
+election, when their first ballot is accepted (`%player%`, `%uuid%`). Changing the ballot or a redraw pays
+nothing more. `announcements.boss-bar` (default `1h`, `0` off) shows a bar with the time left near the close; servers that
+upgrade get it too unless they set `boss-bar: 0`.
+The history menu shows every candidate's share for elections counted from this version on.
+
 ## Commands
 
 | Command | Permission | |
@@ -128,6 +149,7 @@ There is deliberately no shop sell-price perk: a sell bonus would open a Bazaar 
 | `/mayoradmin status\|start [length]\|end\|skip\|reroll\|pause\|resume` | `royalmayors.admin` | calendar |
 | `/mayoradmin setmayor <candidate> [minister]` | `royalmayors.admin` | appoint now |
 | `/mayoradmin void <player>`, `log`, `modifiers [player]`, `reload` | `royalmayors.admin` | |
+| `/mayoradmin preview` | `royalmayors.admin` | who can stand in the next election, their perk pools, and why anything is left out |
 | `/mayoradmin audit [hash]` | `royalmayors.admin.audit` | accounts sharing an address |
 
 `royalmayors.bypass.eligibility` and `royalmayors.bypass.address` exist for staff test accounts; nobody has
@@ -135,9 +157,13 @@ them by default.
 
 ## Placeholders
 
-`%royalmayors_<id>%`: `mayor`, `mayor_id`, `minister`, `minister_id`, `phase`, `time_left`,
-`election_number`, `ballots`, `voted`, `choice`, `perk_count`, `perk_<1-8>`, `candidate_<n>`,
-`candidate_<n>_id`, `candidate_<n>_percent`.
+`%royalmayors_<id>%`: `mayor`, `mayor_id`, `mayor_skin`, `minister`, `minister_id`, `minister_skin`, `phase`,
+`time_left`, `election_number`, `ballots`, `voted`, `choice`, `perk_count`, `perk_<1-8>`,
+`perk_<1-8>_description`, `candidate_<n>`, `candidate_<n>_id`, `candidate_<n>_percent`, `candidate_<n>_perks`,
+`candidate_<n>_skin`, and for the last counted election `last_number`, `last_winner`, `last_winner_id`,
+`last_minister`, `last_ballots`.
+
+`*_skin` is the candidate's `skin:` value (a player name or texture), for NPC and hologram plugins that take one.
 
 ## Events
 

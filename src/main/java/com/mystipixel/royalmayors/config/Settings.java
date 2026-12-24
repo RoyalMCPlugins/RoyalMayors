@@ -48,6 +48,10 @@ public final class Settings {
     public final boolean announceClose;
     public final List<Duration> reminders;
     public final boolean joinReminder;
+    /** How long before the close the time-left boss bar shows; zero turns it off. */
+    public final Duration bossBar;
+    /** Console commands run once per player per election when their first ballot is accepted. */
+    public final List<String> ballotRewards;
     /** How long after a close a player who missed the result is told on join; zero turns it off. */
     public final Duration resultOnJoin;
 
@@ -96,6 +100,7 @@ public final class Settings {
         this.minBallots = Math.max(0, ballot.getInt("min-ballots", 3));
         this.lowTurnoutRandom = "random".equalsIgnoreCase(ballot.getString("low-turnout", "extend"));
         this.keepBallots = Math.max(1, ballot.getInt("keep-ballots-for", 6));
+        this.ballotRewards = List.copyOf(ballot.getStringList("rewards"));
 
         ConfigurationSection el = section(c, "eligibility");
         this.minPlaytime = Durations.parseOrZero(el.getString("min-playtime"), Duration.ofHours(2));
@@ -127,6 +132,7 @@ public final class Settings {
         rem.sort(java.util.Comparator.reverseOrder());
         this.reminders = rem;
         this.joinReminder = an.getBoolean("remind-on-join", true);
+        this.bossBar = Durations.parseOrZero(an.getString("boss-bar"), Duration.ofHours(1));
         this.resultOnJoin = Durations.parseOrZero(an.getString("result-on-join"), Duration.ofDays(7));
         this.menuOpenCommands = c == null ? List.of() : c.getStringList("menu.extra-commands");
     }

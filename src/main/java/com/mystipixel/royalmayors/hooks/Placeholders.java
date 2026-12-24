@@ -2,6 +2,8 @@ package com.mystipixel.royalmayors.hooks;
 
 import com.mystipixel.royalmayors.MayorController;
 import com.mystipixel.royalmayors.RoyalMayorsPlugin;
+import com.mystipixel.royalmayors.config.Candidate;
+import com.mystipixel.royalmayors.config.Perk;
 import com.mystipixel.royalmayors.election.DrawnCandidate;
 import com.mystipixel.royalmayors.election.Office;
 import com.mystipixel.royalmayors.election.Snapshot;
@@ -21,15 +23,19 @@ public final class Placeholders {
     public static final List<String> IDS;
 
     static {
-        List<String> ids = new ArrayList<>(List.of("mayor", "mayor_id", "minister", "minister_id", "phase",
-                "time_left", "election_number", "ballots", "voted", "choice", "perk_count"));
+        List<String> ids = new ArrayList<>(List.of("mayor", "mayor_id", "mayor_skin", "minister", "minister_id",
+                "minister_skin", "phase", "time_left", "election_number", "ballots", "voted", "choice", "perk_count",
+                "last_number", "last_winner", "last_winner_id", "last_minister", "last_ballots"));
         for (int i = 1; i <= 8; i++) {
             ids.add("perk_" + i);
+            ids.add("perk_" + i + "_description");
         }
         for (int i = 1; i <= 9; i++) {
             ids.add("candidate_" + i);
             ids.add("candidate_" + i + "_id");
             ids.add("candidate_" + i + "_percent");
+            ids.add("candidate_" + i + "_perks");
+            ids.add("candidate_" + i + "_skin");
         }
         IDS = List.copyOf(ids);
     }
@@ -52,6 +58,22 @@ public final class Placeholders {
                 return office.mayor() == null ? plugin.messages().raw("none") : controller.name(office.mayor());
             case "mayor_id":
                 return office.mayor() == null ? "" : office.mayor();
+            case "mayor_skin":
+                return skin(office.mayor());
+            case "minister_skin":
+                return skin(office.minister());
+            case "last_number":
+                return snap.lastClosed() == null ? "0" : Integer.toString(snap.lastClosed().number());
+            case "last_winner":
+                return snap.lastClosed() == null || snap.lastClosed().winner() == null
+                        ? plugin.messages().raw("none") : controller.name(snap.lastClosed().winner());
+            case "last_winner_id":
+                return snap.lastClosed() == null || snap.lastClosed().winner() == null ? "" : snap.lastClosed().winner();
+            case "last_minister":
+                return snap.lastClosed() == null || snap.lastClosed().minister() == null
+                        ? plugin.messages().raw("none") : controller.name(snap.lastClosed().minister());
+            case "last_ballots":
+                return snap.lastClosed() == null ? "0" : Integer.toString(snap.lastClosed().total());
             case "minister":
                 return office.minister() == null ? plugin.messages().raw("none") : controller.name(office.minister());
             case "minister_id":
@@ -82,9 +104,31 @@ public final class Placeholders {
                 break;
         }
         if (id.startsWith("perk_")) {
-            int n = number(id.substring(5));
+            String rest = id.substring(5);
+            boolean description = rest.endsWith("_description");
+            if (description) {
+                rest = rest.substring(0, rest.length() - "_description".length());
+            }
+            int n = number(rest);
             List<String> perks = new ArrayList<>(office.allPerks());
-            return n >= 1 && n <= perks.size() ? controller.perkName(perks.get(n - 1)) : "";
+            if (n < 1 || n > perks.size()) {
+                return "";
+            }
+            String perkId = perks.get(n - 1);
+            if (!description) {
+                return controller.perkName(perkId);
+            }
+            Perk perk = plugin.content().perk(perkId);
+            if (perk == null) {
+                return "";
+            }
+            // the minister's perk is the one past the mayor's own, and has its own, smaller description
+            boolean ministers = !office.mayorPerks().contains(perkId);
+            List<String> lines = ministers && !perk.ministerDescription().isEmpty()
+                    ? perk.ministerDescription() : perk.description();
+            List<String> all = new ArrayList<>(lines);
+            all.addAll(com.mystipixel.royalmayors.perk.PerkLayer.todayDescription(perkId));
+            return String.join(" ", all);
         }
         if (id.startsWith("candidate_")) {
             String rest = id.substring(10);
@@ -103,10 +147,27 @@ public final class Placeholders {
             return switch (suffix) {
                 case "id" -> d.candidateId();
                 case "percent" -> controller.share(snap, d.candidateId());
+                case "skin" -> skin(d.candidateId());
+                case "perks" -> {
+                    List<String> names = new ArrayList<>();
+                    for (String perk : d.perks()) {
+                        names.add(controller.perkName(perk));
+                    }
+                    yield String.join(", ", names);
+                }
                 default -> controller.name(d.candidateId());
             };
         }
         return null;
+    }
+
+    // a candidate's skin texture or player name, as written in its file; empty when none
+    private String skin(String candidateId) {
+        if (candidateId == null) {
+            return "";
+        }
+        Candidate c = plugin.content().candidate(candidateId);
+        return c == null || c.skin() == null ? "" : c.skin();
     }
 
     private static int number(String text) {

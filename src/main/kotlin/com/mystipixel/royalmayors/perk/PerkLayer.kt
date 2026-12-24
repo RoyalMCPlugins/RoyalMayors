@@ -31,8 +31,19 @@ object PerkLayer {
         val player: PerkHolder?,
         val minister: PerkHolder?,
         val minion: PerkHolder?,
-        val section: org.bukkit.configuration.ConfigurationSection
+        val section: org.bukkit.configuration.ConfigurationSection,
+        /** `daily:` entries, one of which is active each day in place of `effects:` */
+        val daily: List<Daily> = emptyList()
     )
+
+    private class Daily(val holder: PerkHolder?, val section: org.bukkit.configuration.ConfigurationSection)
+
+    /** The calendar's zone: a daily perk switches at midnight there. Set when the config loads. */
+    @JvmStatic
+    @Volatile
+    var zone: java.time.ZoneId = java.time.ZoneOffset.UTC
+
+    private var lastDay = Long.MIN_VALUE
 
     // Effects that would leave something behind when the term ends.
     private val refusedOnMinions = setOf("minion_capacity")
@@ -80,7 +91,8 @@ object PerkLayer {
                         ViolationContext(plugin, "$base minister"), incomplete = mark),
                     compilePerkHolder(plugin, NamespacedKey(plugin, "minion_$id"), section, "minion-effects",
                         ViolationContext(plugin, "$base minions"), refusedOnMinions, mark),
-                    section
+                    section,
+                    compileDaily(plugin, id, section, mark)
                 )
                 val previous = compiled[id]
                 out[id] = if (incomplete && previous != null) previous else fresh
@@ -101,6 +113,50 @@ object PerkLayer {
         rebuild(content)
     }
 
+    // each daily entry is compiled with the perk's own conditions, so they still gate it per player
+    private fun compileDaily(plugin: EcoPlugin, id: String, section: org.bukkit.configuration.ConfigurationSection,
+                             mark: () -> Unit): List<Daily> {
+        val days = section.getConfigurationSection("daily") ?: return emptyList()
+        val out = mutableListOf<Daily>()
+        for ((index, key) in days.getKeys(false).withIndex()) {
+            val day = days.getConfigurationSection(key) ?: continue
+            val merged = org.bukkit.configuration.MemoryConfiguration()
+            merged.set("effects", day.getMapList("effects"))
+            merged.set("conditions", section.getMapList("conditions"))
+            val holder = compilePerkHolder(plugin, NamespacedKey(plugin, "perk_${id}_day_${index}_" + key.lowercase()
+                .replace(Regex("[^a-z0-9_]"), "_")), merged, "effects", ViolationContext(plugin, "perk $id daily $key"),
+                incomplete = mark)
+            out += Daily(holder, day)
+        }
+        return out
+    }
+
+    private fun today(): Long = java.time.LocalDate.now(zone).toEpochDay()
+
+    /** Today's entry of a daily perk, or null for a perk without `daily:`. */
+    private fun todayOf(c: Compiled): Daily? =
+        if (c.daily.isEmpty()) null else c.daily[com.mystipixel.royalmayors.util.DailyRotation.index(today(), c.daily.size)]
+
+    /** The description of today's bonus of a daily perk; empty for any other perk. */
+    @JvmStatic
+    fun todayDescription(perkId: String): List<String> {
+        val c = compiled[perkId] ?: return emptyList()
+        return todayOf(c)?.section?.getStringList("description") ?: emptyList()
+    }
+
+    /** Called every few seconds: rebuilds once when the day changes, so a daily perk switches at midnight. */
+    @JvmStatic
+    fun checkDay(content: Content) {
+        val day = today()
+        if (day != lastDay) {
+            val first = lastDay == Long.MIN_VALUE
+            lastDay = day
+            if (!first && compiled.values.any { it.daily.isNotEmpty() }) {
+                rebuild(content)
+            }
+        }
+    }
+
     /** Rebuilds the active holder lists from [Office.current] and refreshes everyone. Main thread. */
     @JvmStatic
     fun rebuild(content: Content) {
@@ -109,11 +165,16 @@ object PerkLayer {
         val minions = mutableListOf<ProvidedHolder>()
         val server = mutableMapOf<String, Double>()
 
+        lastDay = today()
         for (id in office.mayorPerks) {
             val c = compiled[id] ?: continue
             c.player?.let { players += SimpleProvidedHolder(it) }
             c.minion?.let { minions += SimpleProvidedHolder(it) }
-            collectServerModifiers(c, "effects", server)
+            collectServerModifiers(c.section, "effects", server)
+            todayOf(c)?.let { d ->
+                d.holder?.let { players += SimpleProvidedHolder(it) }
+                collectServerModifiers(d.section, "effects", server)
+            }
         }
         office.effectiveMinisterPerk()?.let { id ->
             val c = compiled[id]
@@ -121,7 +182,14 @@ object PerkLayer {
                 val holder = c.minister ?: c.player
                 holder?.let { players += SimpleProvidedHolder(it) }
                 c.minion?.let { minions += SimpleProvidedHolder(it) }
-                collectServerModifiers(c, if (c.minister != null) "minister-effects" else "effects", server)
+                collectServerModifiers(c.section, if (c.minister != null) "minister-effects" else "effects", server)
+                // a daily perk as minister without its own minister-effects runs its daily entries too
+                if (c.minister == null) {
+                    todayOf(c)?.let { d ->
+                        d.holder?.let { players += SimpleProvidedHolder(it) }
+                        collectServerModifiers(d.section, "effects", server)
+                    }
+                }
             }
         }
         playerHolders = players
@@ -134,8 +202,8 @@ object PerkLayer {
     private val warnedExpressions = HashSet<String>()
 
     // Server-wide value of each royal_modifier key: the plain number from the file, conditions ignored.
-    private fun collectServerModifiers(compiled: Compiled, path: String, into: MutableMap<String, Double>) {
-        val section = compiled.section
+    private fun collectServerModifiers(section: org.bukkit.configuration.ConfigurationSection, path: String,
+                                       into: MutableMap<String, Double>) {
         for (raw in section.getMapList(path)) {
             if (raw["id"]?.toString() != "royal_modifier") {
                 continue

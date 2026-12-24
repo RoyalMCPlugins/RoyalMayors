@@ -12,6 +12,7 @@ import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -404,6 +405,57 @@ public final class Store {
              ResultSet rs = s.executeQuery("SELECT * FROM " + t("terms") + " ORDER BY id DESC LIMIT 1")) {
             return rs.next() ? term(rs) : null;
         }
+    }
+
+    /** True only the first time: the ballot reward of this election is paid once per player. */
+    public boolean claimBallotReward(Tx tx, long electionId, UUID player, long now) throws SQLException {
+        try (PreparedStatement ps = tx.connection().prepareStatement(tx.dialect().insertIgnore() + " INTO "
+                + t("ballot_rewards") + " (election_id, player_uuid, paid_at) VALUES (?, ?, ?)")) {
+            ps.setLong(1, electionId);
+            ps.setString(2, player.toString());
+            ps.setLong(3, now);
+            return ps.executeUpdate() > 0;
+        }
+    }
+
+    /** Stores the final count of every drawn candidate of a counted election (zero included). */
+    public void saveResults(Tx tx, long electionId, List<DrawnCandidate> candidates, Map<String, Integer> counts)
+            throws SQLException {
+        try (PreparedStatement ps = tx.connection().prepareStatement(tx.dialect().insertIgnore() + " INTO "
+                + t("election_results") + " (election_id, candidate_id, ballots, slot) VALUES (?, ?, ?, ?)")) {
+            for (DrawnCandidate c : candidates) {
+                ps.setLong(1, electionId);
+                ps.setString(2, c.candidateId());
+                ps.setInt(3, counts.getOrDefault(c.candidateId(), 0));
+                ps.setInt(4, c.slot());
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    /** Saved results by election id, each in ballot order; elections counted before results were saved are missing. */
+    public Map<Long, LinkedHashMap<String, Integer>> results(Tx tx, List<Long> electionIds) throws SQLException {
+        Map<Long, LinkedHashMap<String, Integer>> out = new HashMap<>();
+        if (electionIds.isEmpty()) {
+            return out;
+        }
+        StringBuilder in = new StringBuilder();
+        for (int i = 0; i < electionIds.size(); i++) {
+            in.append(i == 0 ? "?" : ", ?");
+        }
+        try (PreparedStatement ps = tx.connection().prepareStatement("SELECT election_id, candidate_id, ballots FROM "
+                + t("election_results") + " WHERE election_id IN (" + in + ") ORDER BY election_id, slot")) {
+            for (int i = 0; i < electionIds.size(); i++) {
+                ps.setLong(i + 1, electionIds.get(i));
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    out.computeIfAbsent(rs.getLong(1), k -> new LinkedHashMap<>()).put(rs.getString(2), rs.getInt(3));
+                }
+            }
+        }
+        return out;
     }
 
     public List<TermRow> history(Tx tx, int limit) throws SQLException {
