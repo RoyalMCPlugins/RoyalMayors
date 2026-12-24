@@ -100,6 +100,9 @@ A file with an error keeps its last good version on reload.
 | `upgrade_cost` | RoyalSkyblock | island upgrade prices |
 | `garden_visitor_timer` | RoyalGarden | visitor interval |
 | `garden_pest_rate` | RoyalGarden | pest chance |
+| `contest_frequency` | RoyalContests | contests per scheduled slot, rounded (server-wide, 1 to 10) |
+| `contest_medals` | RoyalContests | medals of every bracket, rounded; needs `medals:` in brackets.yml (server-wide, 1 to 10) |
+| `contest_brackets` | RoyalContests | `top-percent` of every bracket, up to 100 (server-wide, 1 to 10) |
 
 Each plugin clamps the value to its own safe range and behaves exactly as before when RoyalMayors is not
 installed. Other plugins can read any key by reflection from

@@ -1,0 +1,23 @@
+name: "&6Prize Pool"
+icon: GOLD_INGOT
+description:
+  - "&7Contest brackets twice as wide, and double medals."
+requires-plugins: [RoyalContests]
+minister: true
+effects:
+  - id: royal_modifier
+    args:
+      key: contest_brackets
+      multiplier: 2
+  - id: royal_modifier
+    args:
+      key: contest_medals
+      multiplier: 2
+minister-description:
+  - "&7Contest brackets are 50% wider."
+minister-effects:
+  - id: royal_modifier
+    args:
+      key: contest_brackets
+      multiplier: 1.5
+conditions: []
