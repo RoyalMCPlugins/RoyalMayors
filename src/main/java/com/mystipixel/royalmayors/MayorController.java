@@ -311,14 +311,14 @@ public final class MayorController implements Listener {
                 perks.add(perkName(perk));
             }
         }
-        String perkText = perks.isEmpty() ? lang().raw("none") : String.join(", ", perks);
+        String perkText = String.join(", ", perks);
         service.claimResult(player.getUniqueId(), closed.id()).thenAccept(isNew -> {
             if (!isNew) {
                 return;
             }
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 if (player.isOnline()) {
-                    lang().send(player, "join-result", "number", Integer.toString(closed.number()),
+                    lang().send(player, perkText.isEmpty() ? "join-result-no-perks" : "join-result", "number", Integer.toString(closed.number()),
                             "mayor", name(closed.winner()), "ballots", Integer.toString(closed.total()),
                             "minister", closed.minister() == null ? lang().raw("none") : name(closed.minister()),
                             "perks", perkText);

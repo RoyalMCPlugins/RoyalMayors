@@ -83,6 +83,10 @@ public final class Database implements AutoCloseable {
             try (Statement s = x.connection().createStatement()) {
                 s.executeUpdate("CREATE TABLE IF NOT EXISTS " + t("results_seen") + " ("
                         + "player_uuid CHAR(36) NOT NULL PRIMARY KEY, election_id BIGINT NOT NULL)");
+                // set once, when the table is first made: results up to here are not shown on join
+                s.executeUpdate(x.dialect().insertIgnore() + " INTO " + t("state") + " (name, value) "
+                        + "SELECT 'results-seen-from', CAST(COALESCE(MAX(id), 0) AS CHAR) FROM " + t("elections")
+                        + " WHERE status <> 'open'");
             }
             return null;
         });
