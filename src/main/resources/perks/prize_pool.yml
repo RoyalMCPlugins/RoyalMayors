@@ -1,7 +1,8 @@
 name: "&6Prize Pool"
 icon: GOLD_INGOT
 description:
-  - "&7Contest brackets twice as wide, and double medals."
+  - "&7Contest brackets twice as wide, and double medals"
+  - "&7where contests give medals."
 requires-plugins: [RoyalContests]
 minister: true
 effects:

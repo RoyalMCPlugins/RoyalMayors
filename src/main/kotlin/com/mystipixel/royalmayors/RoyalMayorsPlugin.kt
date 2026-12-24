@@ -247,18 +247,22 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         var notedChanged = false
         // perks added in a later version are copied once; a file the owner deleted afterwards stays deleted.
         // They do nothing until a candidate lists them.
-        for (path in ADDED_PERKS) {
+        for (path in if (File(dataFolder, "perks").isDirectory) ADDED_PERKS else emptyList()) {
             val key = "added:$path"
             if (key in noted) {
                 continue
             }
-            if (!File(dataFolder, path).exists() && getResource(path) != null) {
+            val file = File(dataFolder, path)
+            if (!file.exists() && getResource(path) != null) {
                 try {
                     saveResource(path, false)
-                    logger.info("Added the new perk file $path. Add its id to a candidate's perks to use it.")
                 } catch (e: Exception) {
-                    continue
+                    // checked below
                 }
+                if (!file.isFile) {
+                    continue // try again next start
+                }
+                logger.info("Added the new perk file $path. Add its id to a candidate's perks to use it.")
             }
             noted.add(key)
             notedChanged = true
@@ -322,10 +326,10 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
     private class PerkFix(val oldHashes: Set<String>, val reason: String, val hint: String? = null)
 
     private companion object {
-        // SHA-256 of each file as 2026.50.0 wrote it
         /** Perk files added after the first release, copied once onto servers that already have a perks folder. */
         val ADDED_PERKS = listOf("perks/contest_season.yml", "perks/prize_pool.yml")
 
+        // SHA-256 of each file as 2026.50.0 wrote it
         val FIXED_PERKS = mapOf(
             "perks/jesters_luck.yml" to PerkFix(
                 setOf("a560f1b2dfecc84180524e7e1bcac01ded0d6fe5ec697a043ba59638c7abcc58"),
