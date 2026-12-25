@@ -123,7 +123,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         server.scheduler.runTask(this, Runnable {
             MinionHook.init(logger)
             refreshInstalled()
-            PerkLayer.compile(this, content)
+            PerkLayer.compile(this, content, ::isInstalled)
             controller.start()
         })
         logger.info("RoyalMayors enabled with ${content.candidates().size} candidates and ${content.perks().size} perks.")
@@ -133,7 +133,14 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
     // calls this; repeating tasks must be started here or they stop for good
     override fun createTasks() {
         val controller = controller ?: return
-        server.scheduler.runTaskTimer(this, Runnable { refreshInstalled() }, 100L, 100L)
+        server.scheduler.runTaskTimer(this, Runnable {
+            val before = installed
+            refreshInstalled()
+            // a plugin or eco extension that came or went changes which perks can run
+            if (installed != before && this.controller != null) {
+                PerkLayer.compile(this, content, ::isInstalled)
+            }
+        }, 100L, 100L)
         controller.startPolling()
     }
 
@@ -149,7 +156,7 @@ class RoyalMayorsPlugin : LibreforgePlugin() {
         loadFiles()
         menus?.load()
         if (controller != null) {
-            PerkLayer.compile(this, content)
+            PerkLayer.compile(this, content, ::isInstalled)
             controller?.pollSoon()
         }
     }

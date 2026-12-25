@@ -74,11 +74,19 @@ object PerkLayer {
     /**
      * Recompiles every perk file. A perk that fails, or loses an effect or condition libreforge could not
      * read, keeps its previous compiled version; with no previous version it runs with what did load.
+     *
+     * A perk whose plugins are not installed ([com.mystipixel.royalmayors.config.Perk.usable]) is not compiled:
+     * its effects come from those plugins and would only fill the log with errors. One line lists them.
      */
     @JvmStatic
-    fun compile(plugin: EcoPlugin, content: Content) {
+    fun compile(plugin: EcoPlugin, content: Content, pluginPresent: (String) -> Boolean) {
         val out = mutableMapOf<String, Compiled>()
+        val skipped = mutableListOf<String>()
         for ((id, perk) in content.perks()) {
+            if (!perk.usable { pluginPresent(it) }) {
+                skipped += "$id (" + needs(perk) + ")"
+                continue
+            }
             try {
                 val section = perk.section()
                 val base = "perk $id"
@@ -110,7 +118,24 @@ object PerkLayer {
             }
         }
         compiled = out
+        if (skipped != lastSkipped) {
+            lastSkipped = skipped
+            if (skipped.isNotEmpty()) {
+                plugin.logger.info("Perks left out because a plugin they need is missing: " + skipped.joinToString(", "))
+            }
+        }
         rebuild(content)
+    }
+
+    // the last list logged, so a reload with nothing new stays quiet
+    private var lastSkipped: List<String> = emptyList()
+
+    private fun needs(perk: com.mystipixel.royalmayors.config.Perk): String {
+        val parts = mutableListOf<String>()
+        if (perk.requiresPlugins().isNotEmpty()) parts += "needs " + perk.requiresPlugins().joinToString(", ")
+        if (perk.requiresAnyPlugins().isNotEmpty()) parts += "needs one of " + perk.requiresAnyPlugins().joinToString(", ")
+        if (perk.conflictsPlugins().isNotEmpty()) parts += "not with " + perk.conflictsPlugins().joinToString(", ")
+        return parts.joinToString("; ")
     }
 
     // each daily entry is compiled with the perk's own conditions, so they still gate it per player
