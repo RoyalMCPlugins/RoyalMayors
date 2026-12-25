@@ -91,6 +91,15 @@ startup line lists the perks left out; they load by themselves when the plugin i
 
 A file with an error keeps its last good version on reload.
 
+**Full blocks are never multiplied.** libreforge leaves every drop that is a full solid block out of
+`multiply_drops` (its `effects.multiply_drops.prevent-duplication` option, on by default), whatever the trigger,
+so that a placed block cannot be broken again for more. For the shipped perks this means Bounty and the Jester's
+loot card give the normal wool from sheep, and Harvest Season gives the normal pumpkins. RoyalMayors cannot change
+this from a perk file. A server owner who wants them multiplied can list the items under
+`effects.multiply_drops.whitelist` in libreforge's own `config.yml` (for example `white_wool`, `pumpkin`). That list
+applies to every libreforge plugin, so a whitelisted block that a player placed can be multiplied by any other
+plugin's effect that has no `player_placed: false` filter.
+
 A perk can also change every day: under `daily:` give named entries, each with a `description` and `effects`.
 One entry is active each day (switching at midnight in `calendar.time-zone`, in a shuffled order with no entry
 two days running), on top of the perk's own `effects:`. The bundled Wild Card is an example. Daily entries are
