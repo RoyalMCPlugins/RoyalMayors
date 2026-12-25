@@ -32,6 +32,12 @@ RoyalGarden, EconGuard, PlaceholderAPI.
 - Minimum playtime and account age (time since the network first saw the account), and optionally
   "first seen before this election opened".
 - With EconGuard, accounts it calls young (or flagged, if you turn that on) cannot vote.
+- With EconGuard and its `linked-accounts` turned on, `eligibility.econguard.ballots-per-person` limits how many accounts
+  of one person can vote (`0`, the default, is off). EconGuard links accounts that were on the same connection in its last
+  30 days. It stores a keyed hash of the address with the account and the time, never the address, and deletes it after
+  those 30 days; RoyalMayors stores nothing extra. Family members and flatmates share a connection and count as one person, so set
+  it to `2` or more if that matters to you, or give someone `royalmayors.bypass.eligibility`. If EconGuard is missing
+  or does not answer in time, the vote is accepted.
 - At most `max-ballots-per-address` accounts per connection. Addresses are never stored: a keyed hash
   (HMAC-SHA-256, key in `address-key.txt`, mixed with the election number) is kept with the ballot and
   deleted with old ballots. IPv6 is grouped by /64. Behind a proxy without IP forwarding the check turns

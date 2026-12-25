@@ -12,6 +12,7 @@ public enum CastResult {
     TOO_NEW,
     LATE,
     ADDRESS_LIMIT,
+    PERSON_LIMIT,
     VOIDED,
     ERROR;
 

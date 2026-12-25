@@ -488,7 +488,9 @@ public final class MayorController implements Listener {
         }
         long electionId = snap.election().id();
         AddressCheck.Result address = addressCheck.check(player, electionId, settings());
-        service.cast(electionId, new ElectionService.Voter(id, address.hash(), address.enforce()), candidateId)
+        eligibility.samePerson(player, settings())
+                .thenCompose(linked -> service.cast(electionId,
+                        new ElectionService.Voter(id, address.hash(), address.enforce(), linked), candidateId))
                 .whenComplete((result, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
                     casting.remove(id);
                     CastResult r = error != null || result == null ? CastResult.ERROR : result;
@@ -530,6 +532,7 @@ public final class MayorController implements Listener {
             case TOO_NEW -> "not-eligible-new";
             case LATE -> "not-eligible-late";
             case ADDRESS_LIMIT -> "not-eligible-address";
+            case PERSON_LIMIT -> "not-eligible-linked";
             case VOIDED -> "ballot-voided";
             case ERROR -> "ballot-error";
         };
