@@ -80,6 +80,9 @@ minion-effects: []        # given to every EcoMinions minion, e.g. minion_speed
 conditions: []
 ```
 
+A perk whose plugins are missing is not loaded at all, so its effects from those plugins log no errors. One
+startup line lists the perks left out; they load by themselves when the plugin is added.
+
 A file with an error keeps its last good version on reload.
 
 A perk can also change every day: under `daily:` give named entries, each with a `description` and `effects`.
