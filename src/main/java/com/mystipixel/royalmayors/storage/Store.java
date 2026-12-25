@@ -272,6 +272,18 @@ public final class Store {
         }
     }
 
+    /** How many of these players have a ballot that counts in this election. */
+    public int ballotsOf(Tx tx, long electionId, java.util.Set<UUID> players) throws SQLException {
+        int ballots = 0;
+        for (UUID player : players) {
+            String ballot = ballotOf(tx, electionId, player);
+            if (ballot != null && !ballot.startsWith("~")) {
+                ballots++;
+            }
+        }
+        return ballots;
+    }
+
     public void insertBallot(Tx tx, long electionId, UUID player, String candidate, long now, String ipHash,
                              String serverId) throws SQLException {
         try (PreparedStatement ps = tx.connection().prepareStatement(

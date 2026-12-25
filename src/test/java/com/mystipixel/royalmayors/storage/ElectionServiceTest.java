@@ -86,6 +86,31 @@ class ElectionServiceTest {
     }
 
     @Test
+    void linkedAccountsShareTheirBallots() throws Exception {
+        Snapshot snap = service.tick();
+        long id = snap.election().id();
+        String first = snap.candidates().get(0).candidateId();
+        String second = snap.candidates().get(1).candidateId();
+        UUID main = UUID.randomUUID();
+        UUID alt = UUID.randomUUID();
+        var asMain = new ElectionService.Voter(main, null, false, java.util.Set.of(alt));
+        var asAlt = new ElectionService.Voter(alt, null, false, java.util.Set.of(main));
+
+        assertEquals(CastResult.NEW, service.cast(id, asMain, first).get());
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set("eligibility.min-account-age", "0");
+        yaml.set("eligibility.seen-before-election-opened", false);
+        yaml.set("eligibility.econguard.ballots-per-person", 1);
+        Settings off = settings;
+        settings = new Settings(yaml, Logger.getLogger("test"));
+        assertEquals(CastResult.PERSON_LIMIT, service.cast(id, asAlt, second).get());
+        assertEquals(CastResult.CHANGED, service.cast(id, asMain, second).get(), "your own ballot stays yours to change");
+        assertEquals(CastResult.NEW, service.cast(id, new ElectionService.Voter(UUID.randomUUID(), null), first).get());
+        settings = off;
+        assertEquals(CastResult.NEW, service.cast(id, asAlt, second).get(), "off by default");
+    }
+
+    @Test
     void firstTickOpensAnElectionThatCanBeVotedAndCounted() throws Exception {
         Snapshot snap = service.tick();
         assertNotNull(snap.election());

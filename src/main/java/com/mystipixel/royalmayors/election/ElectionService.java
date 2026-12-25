@@ -290,7 +290,11 @@ public final class ElectionService {
     // ---------------------------------------------------------------- ballots
 
     /** Everything about the voter that only the main thread can read, gathered before the cast. */
-    public record Voter(UUID player, String addressHash, boolean enforceAddress) {
+    public record Voter(UUID player, String addressHash, boolean enforceAddress, java.util.Set<UUID> linked) {
+        public Voter(UUID player, String addressHash, boolean enforceAddress) {
+            this(player, addressHash, enforceAddress, java.util.Set.of());
+        }
+
         public Voter(UUID player, String addressHash) {
             this(player, addressHash, addressHash != null);
         }
@@ -340,6 +344,11 @@ public final class ElectionService {
             if (voter.enforceAddress() && voter.addressHash() != null
                     && store.othersOnHash(tx, electionId, voter.addressHash(), voter.player()) >= s.maxPerAddress) {
                 return CastResult.ADDRESS_LIMIT;
+            }
+            // somebody whose ballot counts already may still change it
+            if (s.ballotsPerPerson > 0 && (existing == null || VOID.equals(existing))
+                    && store.ballotsOf(tx, electionId, voter.linked()) >= s.ballotsPerPerson) {
+                return CastResult.PERSON_LIMIT;
             }
             if (existing == null) {
                 store.insertBallot(tx, electionId, voter.player(), candidateId, now, voter.addressHash(), serverId);

@@ -45,6 +45,7 @@ not-eligible-young: "%prefix%&cYour account is too new to cast a ballot yet."
 not-eligible-flagged: "%prefix%&cYour account can't cast a ballot right now. Ask staff if you think this is a mistake."
 not-eligible-requirement: "%prefix%&cYou don't meet a requirement to cast a ballot yet."
 not-eligible-address: "%prefix%&cToo many accounts have already cast a ballot from your connection."
+not-eligible-linked: "%prefix%&cAnother account that shares your connection has already voted in this election."
 
 admin-help: |-
   %prefix%&e/mayoradmin status &7- current term and election

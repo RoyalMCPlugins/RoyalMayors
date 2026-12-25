@@ -37,6 +37,8 @@ public final class Settings {
     public final boolean seenBeforeOpen;
     public final boolean refuseYoung;
     public final boolean refuseFlagged;
+    /** Ballots that accounts EconGuard links may cast together; 0 turns it off. */
+    public final int ballotsPerPerson;
     public final List<String> requirements;
 
     public final IpCheck ipCheck;
@@ -108,6 +110,7 @@ public final class Settings {
         this.seenBeforeOpen = el.getBoolean("seen-before-election-opened", true);
         this.refuseYoung = el.getBoolean("econguard.refuse-young", true);
         this.refuseFlagged = el.getBoolean("econguard.refuse-flagged", false);
+        this.ballotsPerPerson = Math.max(0, el.getInt("econguard.ballots-per-person", 0));
         this.requirements = el.getStringList("requirements");
 
         ConfigurationSection ip = section(c, "address-check");

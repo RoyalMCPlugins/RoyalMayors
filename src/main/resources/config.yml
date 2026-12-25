@@ -54,6 +54,10 @@ eligibility:
   econguard:
     refuse-young: true
     refuse-flagged: false
+    # How many accounts of one person may vote, by the accounts EconGuard has seen on the same connection in
+    # its last 30 days. Needs linked-accounts turned on in EconGuard. People in one home share a connection,
+    # so with 1 a family gets one ballot. 0 = off.
+    ballots-per-person: 0
   # Extra rules, checked with the player's placeholders. Example:
   #   - "%ecoskills_total_level% >= 25"
   requirements: []
