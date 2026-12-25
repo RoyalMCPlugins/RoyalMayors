@@ -23,6 +23,7 @@ public final class EconGuardBridge {
 
     private final EconGuardReporter guard;
     private final Logger logger;
+    private volatile long warnedAt;
 
     public EconGuardBridge(Logger logger) {
         this.guard = new EconGuardReporter(logger);
@@ -64,7 +65,10 @@ public final class EconGuardBridge {
         return ((CompletionStage<Set<UUID>>) answer).toCompletableFuture().copy()
                 .orTimeout(ANSWER_SECONDS, TimeUnit.SECONDS)
                 .handle((linked, error) -> {
-                    if (error != null) {
+                    // one line per minute at most, not one per ballot
+                    long now = System.currentTimeMillis();
+                    if (error != null && now - warnedAt > 60_000L) {
+                        warnedAt = now;
                         logger.warning("EconGuard did not answer about linked accounts; the ballot goes on without: "
                                 + error);
                     }
