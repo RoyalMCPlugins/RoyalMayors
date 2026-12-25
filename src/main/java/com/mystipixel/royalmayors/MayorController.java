@@ -29,6 +29,9 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.scheduler.BukkitTask;
@@ -119,6 +122,7 @@ public final class MayorController implements Listener {
     }
 
     public void stop() {
+        hideBossBar();
         if (task != null) {
             task.cancel();
             task = null;
@@ -133,6 +137,7 @@ public final class MayorController implements Listener {
 
     private void poll() {
         addressCheck.survey(settings());
+        PerkLayer.checkDay(content());
         if (inFlight) {
             return;
         }
@@ -231,6 +236,8 @@ public final class MayorController implements Listener {
             announceMayor.run();
         }
 
+        updateBossBar(next);
+
         // reminders before the close, each once per election; one line even when several are due at once,
         // and none that is as long as the election itself (the opening announcement already says it)
         if (next.electionOpen() && !next.paused()) {
@@ -242,6 +249,42 @@ public final class MayorController implements Listener {
             }
         }
         firstApply = false;
+    }
+
+    private static final java.util.regex.Pattern SAFE_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_.]{1,32}");
+
+    // a bar with the time left to vote, for the last part of an open election
+    private BossBar bar;
+
+    private void updateBossBar(Snapshot snap) {
+        Duration window = settings().bossBar;
+        ElectionRow e = snap.election();
+        long left = e == null ? 0 : e.closesAt() - snap.now();
+        if (window.isZero() || !snap.electionOpen() || snap.paused() || left <= 0 || left > window.toMillis()) {
+            hideBossBar();
+            return;
+        }
+        String title = lang().format(null, "boss-bar", "time", Durations.format(Duration.ofMillis(left)),
+                "number", Integer.toString(e.number()));
+        if (bar == null) {
+            bar = Bukkit.createBossBar(title, BarColor.YELLOW, BarStyle.SEGMENTED_6);
+        }
+        bar.setTitle(title);
+        bar.setProgress(Math.max(0.0, Math.min(1.0, left / (double) window.toMillis())));
+        Set<Player> showing = new HashSet<>(bar.getPlayers());
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (!showing.contains(player)) {
+                bar.addPlayer(player);
+            }
+        }
+        bar.setVisible(true);
+    }
+
+    private void hideBossBar() {
+        if (bar != null) {
+            bar.removeAll();
+            bar.setVisible(false);
+        }
     }
 
     private void broadcast(String key, String... pairs) {
@@ -338,6 +381,9 @@ public final class MayorController implements Listener {
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();
+        if (bar != null) {
+            bar.removePlayer(event.getPlayer());
+        }
         myBallots.remove(id);
         barred.remove(id);
         lastClick.remove(id);
@@ -442,7 +488,9 @@ public final class MayorController implements Listener {
         }
         long electionId = snap.election().id();
         AddressCheck.Result address = addressCheck.check(player, electionId, settings());
-        service.cast(electionId, new ElectionService.Voter(id, address.hash(), address.enforce()), candidateId)
+        eligibility.samePerson(player, settings())
+                .thenCompose(linked -> service.cast(electionId,
+                        new ElectionService.Voter(id, address.hash(), address.enforce(), linked), candidateId))
                 .whenComplete((result, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
                     casting.remove(id);
                     CastResult r = error != null || result == null ? CastResult.ERROR : result;
@@ -461,6 +509,9 @@ public final class MayorController implements Listener {
                                 plugin.getLogger().log(Level.WARNING, "cast_ballot trigger failed", e);
                             }
                         }
+                    }
+                    if (r == CastResult.NEW && !settings().ballotRewards.isEmpty()) {
+                        reward(player, electionId);
                     }
                     if (r.accepted()) {
                         pollSoon();
@@ -481,6 +532,7 @@ public final class MayorController implements Listener {
             case TOO_NEW -> "not-eligible-new";
             case LATE -> "not-eligible-late";
             case ADDRESS_LIMIT -> "not-eligible-address";
+            case PERSON_LIMIT -> "not-eligible-linked";
             case VOIDED -> "ballot-voided";
             case ERROR -> "ballot-error";
         };
@@ -503,10 +555,44 @@ public final class MayorController implements Listener {
         return p == null ? perkId : p.name();
     }
 
+    // the database claim makes the reward once per player and election, even after a reroll or a restart
+    private void reward(Player player, long electionId) {
+        String name = player.getName();
+        String uuid = player.getUniqueId().toString();
+        // the name goes into console commands: anything but a plain name could add arguments
+        if (!SAFE_NAME.matcher(name).matches()) {
+            plugin.getLogger().warning("Ballot reward skipped for " + uuid + ": the name '" + name
+                    + "' is not a plain player name.");
+            return;
+        }
+        service.claimBallotReward(electionId, player.getUniqueId()).thenAccept(first -> {
+            if (!first) {
+                return;
+            }
+            plugin.getLogger().info("Ballot reward for " + name + " (election id " + electionId + ").");
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                for (String command : settings().ballotRewards) {
+                    String line = command.replace("%player%", name).replace("%uuid%", uuid);
+                    if (line.startsWith("/")) {
+                        line = line.substring(1);
+                    }
+                    try {
+                        Bukkit.dispatchCommand(Bukkit.getConsoleSender(), line);
+                    } catch (RuntimeException e) {
+                        plugin.getLogger().log(Level.WARNING, "Ballot reward command failed: " + line, e);
+                    }
+                }
+            });
+        });
+    }
+
     /** "42%", "17", or "?" depending on the results setting and turnout. */
     public String share(Snapshot snap, String candidateId) {
-        int total = snap.totalBallots();
-        int mine = snap.counts().getOrDefault(candidateId, 0);
+        return share(snap.totalBallots(), snap.counts().getOrDefault(candidateId, 0));
+    }
+
+    /** The same for saved results: one candidate's ballots out of the total. */
+    public String share(int total, int mine) {
         Settings s = settings();
         if (s.results == Settings.Results.HIDDEN || total < s.hideResultsBelow) {
             return lang().raw("results-hidden");

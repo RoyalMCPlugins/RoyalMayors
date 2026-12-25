@@ -94,6 +94,11 @@ public final class Messages {
         to.sendMessage(StringUtils.toComponent(format(player, key, pairs)));
     }
 
+    /** The text without any colour or format codes, & or §, so a message's own colour applies to it. */
+    public static String plain(String text) {
+        return org.bukkit.ChatColor.stripColor(color(text));
+    }
+
     public static String color(String text) {
         return StringUtils.format(text);
     }

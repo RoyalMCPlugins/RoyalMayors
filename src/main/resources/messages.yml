@@ -24,6 +24,7 @@ announce-extended-no-mayor: "%prefix%&7Nobody voted in election #%number%, so no
 announce-skipped-no-mayor: "%prefix%&7Election #%number% was cancelled. The next one opens on schedule."
 announce-new-mayor: "%prefix%&e%mayor% &eis now mayor. &7Minister: %minister%&7. See &f/mayor perks&7."
 announce-reroll: "%prefix%&eThe candidates were redrawn. Please choose again with &f/election&7."
+boss-bar: "&eElection #%number% closes in &f%time% &7- /election"
 join-reminder: "%prefix%&7An election is open and you haven't chosen yet. &f/election"
 join-result: "%prefix%&eWhile you were away, &f%mayor% &ewon election #%number% with &f%ballots% &eballots. &7Minister: %minister%&7. Perks: &f%perks%&7. See &f/mayor perks&7."
 join-result-no-perks: "%prefix%&eWhile you were away, &f%mayor% &ewon election #%number% with &f%ballots% &eballots. &7Minister: %minister%&7. See &f/mayor perks&7."
@@ -44,6 +45,7 @@ not-eligible-young: "%prefix%&cYour account is too new to cast a ballot yet."
 not-eligible-flagged: "%prefix%&cYour account can't cast a ballot right now. Ask staff if you think this is a mistake."
 not-eligible-requirement: "%prefix%&cYou don't meet a requirement to cast a ballot yet."
 not-eligible-address: "%prefix%&cToo many accounts have already cast a ballot from your connection."
+not-eligible-linked: "%prefix%&cToo many accounts on your connection have already voted in this election."
 
 admin-help: |-
   %prefix%&e/mayoradmin status &7- current term and election
@@ -57,6 +59,7 @@ admin-help: |-
   &e/mayoradmin audit [hash] &7- accounts sharing an address
   &e/mayoradmin log &7- recent admin and election actions
   &e/mayoradmin modifiers [player] &7- fee and rate modifiers in effect
+  &e/mayoradmin preview &7- who can stand in the next election, and why not
   &e/mayoradmin reload
 admin-error: "%prefix%&cThat failed: %error%"
 admin-bad-length: "%prefix%&c'%value%' is not a length like 30m, 2h or 3d."
@@ -183,3 +186,8 @@ menu:
       - "&7%source%"
       - ""
     perk: "&f• %perk%"
+    results-header:
+      - ""
+      - "&eResult &7(%ballots% ballots)"
+    result: "&7%candidate%: &f%share%"
+    result-winner: "&a%candidate%: &f%share%"

@@ -18,6 +18,8 @@ import java.util.regex.Pattern;
 /** Connection pool and schema. SQLite by default (one connection), MySQL or MariaDB for a network. */
 public final class Database implements AutoCloseable {
 
+    static final String OLD_PROPERTIES = "useSSL=false";
+    static final String DEFAULT_PROPERTIES = "useSSL=false&allowPublicKeyRetrieval=true";
     public static final int SCHEMA_VERSION = 1;
     private static final Pattern PREFIX = Pattern.compile("[a-z][a-z0-9_]{0,15}");
 
@@ -42,12 +44,17 @@ public final class Database implements AutoCloseable {
             logger.warning("storage.table-prefix '" + prefix + "' is not a plain name; using 'rm'.");
             prefix = "rm";
         }
+        // MySQL 8 refuses the login without allowPublicKeyRetrieval when SSL is off. A config that still has the
+        // old shipped value gets it too (in memory only; the file is not rewritten).
+        if (config != null && OLD_PROPERTIES.equals(config.getString("mysql.properties"))) {
+            config.set("mysql.properties", DEFAULT_PROPERTIES);
+        }
         DatabaseSettings settings = DatabaseSettings.from(config)
                 .poolName("RoyalMayors")
                 .sqliteFile("mayors.db")
                 .mysqlDatabase("royalmayors")
                 .mysqlPoolSize(4)
-                .mysqlProperties("useSSL=false")
+                .mysqlProperties(DEFAULT_PROPERTIES)
                 .mysqlMinPoolSize(2)
                 .build();
         if (!dataFolder.exists() && !dataFolder.mkdirs()) {
@@ -83,6 +90,14 @@ public final class Database implements AutoCloseable {
             try (Statement s = x.connection().createStatement()) {
                 s.executeUpdate("CREATE TABLE IF NOT EXISTS " + t("results_seen") + " ("
                         + "player_uuid CHAR(36) NOT NULL PRIMARY KEY, election_id BIGINT NOT NULL)");
+                // one row per paid ballot reward; outlives the ballot itself, so a reroll or purge can't pay twice
+                s.executeUpdate("CREATE TABLE IF NOT EXISTS " + t("ballot_rewards") + " ("
+                        + "election_id BIGINT NOT NULL, player_uuid CHAR(36) NOT NULL, paid_at BIGINT NOT NULL, "
+                        + "PRIMARY KEY (election_id, player_uuid))");
+                // final ballots per candidate of each counted election, for the history menu
+                s.executeUpdate("CREATE TABLE IF NOT EXISTS " + t("election_results") + " ("
+                        + "election_id BIGINT NOT NULL, candidate_id VARCHAR(64) NOT NULL, ballots INT NOT NULL, "
+                        + "slot INT NOT NULL, PRIMARY KEY (election_id, candidate_id))");
                 // set once, when the table is first made: results up to here are not shown on join
                 s.executeUpdate(x.dialect().insertIgnore() + " INTO " + t("state") + " (name, value) "
                         + "SELECT 'results-seen-from', CAST(COALESCE(MAX(id), 0) AS CHAR) FROM " + t("elections")

@@ -163,6 +163,7 @@ public final class ElectionService {
                     mayor.perks(), minister == null ? null : minister.ministerPerk(), row.closesAt(), source);
             store.finishElection(tx, electionId, ElectionRow.TALLIED, mayor.candidateId(),
                     minister == null ? null : minister.candidateId(), result.totalBallots());
+            store.saveResults(tx, electionId, candidates, counts);
             Candidate winner = c.candidate(mayor.candidateId());
             if (winner != null && !winner.special()) {
                 store.saveStates(tx, List.of(BallotDraw.reset(winner, c.perks(), pluginPresent, random)));
@@ -289,7 +290,11 @@ public final class ElectionService {
     // ---------------------------------------------------------------- ballots
 
     /** Everything about the voter that only the main thread can read, gathered before the cast. */
-    public record Voter(UUID player, String addressHash, boolean enforceAddress) {
+    public record Voter(UUID player, String addressHash, boolean enforceAddress, java.util.Set<UUID> linked) {
+        public Voter(UUID player, String addressHash, boolean enforceAddress) {
+            this(player, addressHash, enforceAddress, java.util.Set.of());
+        }
+
         public Voter(UUID player, String addressHash) {
             this(player, addressHash, addressHash != null);
         }
@@ -339,6 +344,11 @@ public final class ElectionService {
             if (voter.enforceAddress() && voter.addressHash() != null
                     && store.othersOnHash(tx, electionId, voter.addressHash(), voter.player()) >= s.maxPerAddress) {
                 return CastResult.ADDRESS_LIMIT;
+            }
+            // somebody whose ballot counts already may still change it
+            if (s.ballotsPerPerson > 0 && (existing == null || VOID.equals(existing))
+                    && store.ballotsOf(tx, electionId, voter.linked()) >= s.ballotsPerPerson) {
+                return CastResult.PERSON_LIMIT;
             }
             if (existing == null) {
                 store.insertBallot(tx, electionId, voter.player(), candidateId, now, voter.addressHash(), serverId);
@@ -615,8 +625,36 @@ public final class ElectionService {
                 tx -> store.ballotsOnHash(tx, electionId, hashPrefix)));
     }
 
-    public CompletableFuture<List<TermRow>> history(int limit) {
-        return db.submit("history", () -> store.database().tx().inTransaction(tx -> store.history(tx, limit)));
+    /** A past term with the final ballots of the election that started it (empty when not saved). */
+    public record HistoryEntry(TermRow term, Map<String, Integer> results) {
+    }
+
+    public CompletableFuture<List<HistoryEntry>> history(int limit) {
+        return db.submit("history", () -> store.database().tx().inTransaction(tx -> {
+            List<TermRow> terms = store.history(tx, limit);
+            List<Long> ids = new ArrayList<>();
+            for (TermRow t : terms) {
+                if (t.electionId() != null) {
+                    ids.add(t.electionId());
+                }
+            }
+            Map<Long, java.util.LinkedHashMap<String, Integer>> results = store.results(tx, ids);
+            List<HistoryEntry> out = new ArrayList<>();
+            for (TermRow t : terms) {
+                Map<String, Integer> r = t.electionId() == null ? null : results.get(t.electionId());
+                out.add(new HistoryEntry(t, r == null ? Map.of() : r));
+            }
+            return out;
+        }));
+    }
+
+    /** True the first time this player's ballot in this election is rewarded; false after, or on an error. */
+    public CompletableFuture<Boolean> claimBallotReward(long electionId, UUID player) {
+        return db.submit("ballot-reward", () -> store.database().tx().inTransaction(
+                tx -> store.claimBallotReward(tx, electionId, player, store.now(tx)))).exceptionally(error -> {
+            logger.log(Level.WARNING, "Could not record a ballot reward; it is not paid", error);
+            return false;
+        });
     }
 
     public void releaseLease() {

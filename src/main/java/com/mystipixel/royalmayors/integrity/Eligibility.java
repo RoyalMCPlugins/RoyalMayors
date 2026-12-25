@@ -8,6 +8,9 @@ import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.logging.Logger;
 
 /**
@@ -66,6 +69,14 @@ public final class Eligibility {
             }
         }
         return null;
+    }
+
+    /** Accounts that count as the same person for {@code ballots-per-person}; empty when that is off. */
+    public CompletableFuture<Set<UUID>> samePerson(Player player, Settings settings) {
+        if (settings.ballotsPerPerson <= 0 || player.hasPermission("royalmayors.bypass.eligibility")) {
+            return CompletableFuture.completedFuture(Set.of());
+        }
+        return econGuard.linkedAccounts(player.getUniqueId());
     }
 
     @SuppressWarnings("deprecation")

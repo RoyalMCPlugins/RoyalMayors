@@ -32,7 +32,7 @@ commands:
     permission: royalmayors.use
   mayoradmin:
     description: Manage elections.
-    usage: /mayoradmin <status|start|end|skip|reroll|pause|resume|setmayor|void|audit|log|modifiers|reload>
+    usage: /mayoradmin <status|start|end|skip|reroll|pause|resume|setmayor|void|audit|log|modifiers|preview|reload>
     aliases: [madmin]
     permission: royalmayors.admin
 permissions:

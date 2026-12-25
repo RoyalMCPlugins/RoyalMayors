@@ -31,6 +31,12 @@ ballot:
   low-turnout: extend
   # Ballots of older elections are deleted.
   keep-ballots-for: 6
+  # Console commands run once when a player casts their first ballot in an election (changing it later or a
+  # redraw pays nothing more). %player% is the name, %uuid% the id. Empty turns rewards off. Example:
+  #   rewards:
+  #     - "eco give %player% 500"
+  #     - "xp add %player% 50 points"
+  rewards: []
   specials:
     # A special candidate takes one ballot slot every Nth election (0 turns them off).
     every: 4
@@ -48,6 +54,10 @@ eligibility:
   econguard:
     refuse-young: true
     refuse-flagged: false
+    # How many accounts of one person may vote, by the accounts EconGuard has seen on the same connection in
+    # its last 30 days. Needs linked-accounts turned on in EconGuard. People in one home share a connection,
+    # so with 1 a family gets one ballot. 0 = off.
+    ballots-per-person: 0
   # Extra rules, checked with the player's placeholders. Example:
   #   - "%ecoskills_total_level% >= 25"
   requirements: []
@@ -70,6 +80,8 @@ announcements:
     - 1h
     - 10m
   remind-on-join: true
+  # A boss bar with the time left to vote, shown this long before the close. 0 turns it off.
+  boss-bar: 1h
   # Players who were away when an election was counted see the result once on their next join, for this long
   # after the close. 0 turns it off. Needs election-closes: true.
   result-on-join: 7d
@@ -87,5 +99,5 @@ storage:
     database: royalmayors
     username: root
     password: ""
-    properties: "useSSL=false"
+    properties: "useSSL=false&allowPublicKeyRetrieval=true"
     pool-size: 4

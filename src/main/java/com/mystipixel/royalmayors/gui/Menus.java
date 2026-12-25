@@ -6,6 +6,7 @@ import com.mystipixel.royalmayors.MayorController;
 import com.mystipixel.royalmayors.RoyalMayorsPlugin;
 import com.mystipixel.royalmayors.config.Candidate;
 import com.mystipixel.royalmayors.config.Perk;
+import com.mystipixel.royalmayors.perk.PerkLayer;
 import com.mystipixel.royalmayors.election.DrawnCandidate;
 import com.mystipixel.royalmayors.election.Office;
 import com.mystipixel.royalmayors.election.Snapshot;
@@ -36,6 +37,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -270,20 +272,36 @@ public final class Menus implements Listener {
             slots = List.of(10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34);
         }
         final List<Integer> finalSlots = slots;
-        controller().service().history(slots.size()).whenComplete((terms, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
+        controller().service().history(slots.size()).whenComplete((entries, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
             if (!player.isOnline()) {
                 return;
             }
             Menu menu = new Menu("history", c.getInt("rows", 6), title(player, "menu.history.title"));
-            if (terms != null) {
-                for (int i = 0; i < terms.size() && i < finalSlots.size(); i++) {
-                    TermRow term = terms.get(i);
+            if (entries != null) {
+                for (int i = 0; i < entries.size() && i < finalSlots.size(); i++) {
+                    TermRow term = entries.get(i).term();
+                    Map<String, Integer> results = entries.get(i).results();
                     List<String> lore = new ArrayList<>(lang().formatList(player, "menu.history.lore",
                             "date", dates.format(Instant.ofEpochMilli(term.startedAt())),
                             "minister", term.minister() == null ? lang().raw("none") : controller().name(term.minister()),
                             "source", lang().raw("source." + term.source())));
                     for (String perk : term.perks()) {
                         lore.add(lang().format(player, "menu.history.perk", "perk", controller().perkName(perk)));
+                    }
+                    if (!results.isEmpty()) {
+                        int total = 0;
+                        for (int n : results.values()) {
+                            total += n;
+                        }
+                        lore.addAll(lang().formatList(player, "menu.history.results-header",
+                                "ballots", Integer.toString(total)));
+                        for (Map.Entry<String, Integer> r : results.entrySet()) {
+                            lore.add(lang().format(player, r.getKey().equals(term.mayor())
+                                            ? "menu.history.result-winner" : "menu.history.result",
+                                    // the line's colour marks the winner, so the name's own colour is left out
+                                    "candidate", Messages.plain(controller().name(r.getKey())),
+                                    "share", controller().share(total, r.getValue())));
+                        }
                     }
                     menu.set(finalSlots.get(i), head(term.mayor(), lang().format(player, "menu.history.name",
                             "mayor", controller().name(term.mayor())), lore), null);
@@ -332,6 +350,11 @@ public final class Menus implements Listener {
                 "perk", controller().perkName(perkId)));
         if (perk != null) {
             for (String line : minister ? perk.ministerDescription() : perk.description()) {
+                out.add(StringUtils.format(lang().raw("menu.perk-line").replace("%line%", line), player));
+            }
+            // today's bonus only means something for a perk in office, not one on the ballot
+            for (String line : PerkLayer.activePerkIds().contains(perkId)
+                    ? PerkLayer.todayDescription(perkId) : List.<String>of()) {
                 out.add(StringUtils.format(lang().raw("menu.perk-line").replace("%line%", line), player));
             }
         }
