@@ -57,8 +57,6 @@ public final class Settings {
     /** How long after a close a player who missed the result is told on join; zero turns it off. */
     public final Duration resultOnJoin;
 
-    public final List<String> menuOpenCommands;
-
     public Settings(ConfigurationSection c, Logger log) {
         ConfigurationSection cal = section(c, "calendar");
         ZoneId zone;
@@ -137,7 +135,6 @@ public final class Settings {
         this.joinReminder = an.getBoolean("remind-on-join", true);
         this.bossBar = Durations.parseOrZero(an.getString("boss-bar"), Duration.ofHours(1));
         this.resultOnJoin = Durations.parseOrZero(an.getString("result-on-join"), Duration.ofDays(7));
-        this.menuOpenCommands = c == null ? List.of() : c.getStringList("menu.extra-commands");
     }
 
     private static ConfigurationSection section(ConfigurationSection parent, String path) {
