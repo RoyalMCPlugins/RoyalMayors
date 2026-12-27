@@ -9,7 +9,8 @@ import java.util.UUID;
  * reflection without a compile dependency. Every method returns a neutral value instead of throwing.
  *
  * <p>Keys in use: {@code auction_fee}, {@code auction_tax}, {@code bazaar_spread}, {@code bank_interest}, {@code upgrade_cost},
- * {@code garden_visitor_timer}, {@code garden_pest_rate}. Any other key works the same way.
+ * {@code garden_visitor_timer}, {@code garden_pest_rate}, and server-wide only: {@code contest_frequency},
+ * {@code contest_medals}, {@code contest_brackets}. Any other key works the same way.
  */
 public final class RoyalModifiers {
 

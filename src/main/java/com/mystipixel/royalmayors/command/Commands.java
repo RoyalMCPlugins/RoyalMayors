@@ -307,15 +307,11 @@ public final class Commands implements TabExecutor {
     }
 
     private void modifiers(CommandSender sender, String[] args) {
-        lang().send(sender, "admin-modifiers-server", "values", ModifierRegistry.serverValues().toString());
+        lang().send(sender, "admin-modifiers-server", "values", ModifierRegistry.describeServer());
         Player target = args.length > 1 ? Bukkit.getPlayerExact(args[1]) : (sender instanceof Player p ? p : null);
         if (target != null) {
-            List<String> parts = new ArrayList<>();
-            for (String key : List.of("auction_fee", "auction_tax", "bazaar_spread", "bank_interest", "upgrade_cost",
-                    "garden_visitor_timer", "garden_pest_rate")) {
-                parts.add(key + "=" + ModifierRegistry.multiplier(target.getUniqueId(), key));
-            }
-            lang().send(sender, "admin-modifiers-player", "player", target.getName(), "values", String.join(", ", parts));
+            lang().send(sender, "admin-modifiers-player", "player", target.getName(),
+                    "values", ModifierRegistry.describe(target.getUniqueId()));
         }
     }
 

@@ -1,8 +1,13 @@
 package com.mystipixel.royalmayors.modifier;
 
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 
 /**
  * Live values of every {@code royal_modifier} effect. Per player: filled by the effect as libreforge
@@ -15,6 +20,12 @@ public final class ModifierRegistry {
 
     public static final double FLOOR = 0.05;
     public static final double CEILING = 20.0;
+
+    /** Keys the Royal plugins read for each player. */
+    public static final List<String> PLAYER_KEYS = List.of("auction_fee", "auction_tax", "bazaar_spread",
+            "bank_interest", "upgrade_cost", "garden_visitor_timer", "garden_pest_rate");
+    /** Keys that are only read for the whole server. */
+    public static final List<String> SERVER_KEYS = List.of("contest_frequency", "contest_medals", "contest_brackets");
 
     // player -> effect instance id -> (key, multiplier)
     private static final Map<UUID, Map<UUID, Entry>> PLAYERS = new ConcurrentHashMap<>();
@@ -92,6 +103,18 @@ public final class ModifierRegistry {
         }
         Double value = server.get(normalise(key));
         return value == null ? 1.0 : clamp(value);
+    }
+
+    /** Every known key with its server-wide value, then any other key a perk uses. */
+    public static String describeServer() {
+        Set<String> keys = new LinkedHashSet<>(PLAYER_KEYS);
+        keys.addAll(SERVER_KEYS);
+        keys.addAll(new TreeSet<>(server.keySet()));
+        return keys.stream().map(key -> key + "=" + serverMultiplier(key)).collect(Collectors.joining(", "));
+    }
+
+    public static String describe(UUID player) {
+        return PLAYER_KEYS.stream().map(key -> key + "=" + multiplier(player, key)).collect(Collectors.joining(", "));
     }
 
     public static double clamp(double value) {
