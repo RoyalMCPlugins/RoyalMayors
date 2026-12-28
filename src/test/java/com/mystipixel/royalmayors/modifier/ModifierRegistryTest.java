@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ModifierRegistryTest {
 
@@ -46,5 +48,18 @@ class ModifierRegistryTest {
         assertEquals(1.0, RoyalModifiers.serverMultiplier("upgrade_cost"));
         ModifierRegistry.setServer(Map.of("x", 1000.0));
         assertEquals(ModifierRegistry.CEILING, RoyalModifiers.serverMultiplier("x"));
+    }
+
+    @Test
+    void theAdminListNamesEveryServerWideKey() {
+        ModifierRegistry.setServer(Map.of("contest_medals", 2.0, "custom_key", 0.5));
+        String text = ModifierRegistry.describeServer();
+        assertTrue(text.contains("contest_medals=2.0"), text);
+        assertTrue(text.contains("contest_frequency=1.0"), text);
+        assertTrue(text.contains("contest_brackets=1.0"), text);
+        assertTrue(text.contains("auction_fee=1.0"), text);
+        assertTrue(text.endsWith("custom_key=0.5"), text);
+        // the contest keys have no value for one player, so they are not shown for one
+        assertFalse(ModifierRegistry.describe(UUID.randomUUID()).contains("contest_"));
     }
 }
