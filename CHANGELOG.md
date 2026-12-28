@@ -1,3 +1,12 @@
+## 2026.52.2 - 2026-12-27
+
+### Before you update
+- Nothing to do. No settings or saved data change.
+
+### Fixes
+- `/mayoradmin modifiers` shows every modifier in the server-wide line, also the contest ones (`contest_frequency`, `contest_medals`, `contest_brackets`) and any other that an active perk uses.
+- `menu.extra-commands` never did anything and is no longer read.
+
 ## 2026.52.1 - 2026-12-25
 
 ### Before you update
